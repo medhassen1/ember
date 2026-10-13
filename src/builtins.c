@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "exec.h"
@@ -323,6 +324,69 @@ static int bi_set(Shell *sh, int argc, char **argv) {
     return 0;
 }
 
+/* Read one line from fd 0 a byte at a time so nothing past the newline is consumed. */
+static int bi_read(Shell *sh, int argc, char **argv) {
+    int raw = 0, i = 1;
+    for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+        if (strcmp(argv[i], "-r") == 0) raw = 1;
+        else if (strcmp(argv[i], "--") == 0) { i++; break; }
+        else {
+            fprintf(stderr, "ember: read: %s: invalid option\n", argv[i]);
+            return 2;
+        }
+    }
+    Str line;
+    str_init(&line);
+    int got_newline = 0;
+    char c;
+    ssize_t n;
+    while ((n = read(STDIN_FILENO, &c, 1)) == 1) {
+        if (c == '\n') { got_newline = 1; break; }
+        if (c == '\\' && !raw) {
+            if (read(STDIN_FILENO, &c, 1) != 1) break;
+            if (c == '\n') continue; /* line continuation */
+        }
+        str_putc(&line, c);
+    }
+    const char *ifs = shell_get(sh, "IFS");
+    if (!ifs) ifs = " \t\n";
+    int nvars = argc - i;
+    const char *names[1] = {"REPLY"};
+    char **vars = nvars > 0 ? argv + i : (char **)names;
+    if (nvars == 0) nvars = 1;
+    const char *p = line.data;
+    for (int v = 0; v < nvars; v++) {
+        while (*p && strchr(ifs, *p) && strchr(" \t\n", *p)) p++;
+        if (v == nvars - 1) {
+            /* the last variable takes the rest of the line, minus trailing blanks */
+            size_t len = strlen(p);
+            while (len > 0 && strchr(ifs, p[len - 1]) && strchr(" \t\n", p[len - 1])) len--;
+            char *val = xstrndup(p, len);
+            shell_set(sh, vars[v], val);
+            xfree(val);
+            p += strlen(p);
+        } else {
+            size_t len = 0;
+            while (p[len] && !strchr(ifs, p[len])) len++;
+            char *val = xstrndup(p, len);
+            shell_set(sh, vars[v], val);
+            xfree(val);
+            p += len;
+            if (*p) p++;
+        }
+    }
+    str_free(&line);
+    return got_newline ? 0 : 1;
+}
+
+static int bi_wait(Shell *sh, int argc, char **argv) {
+    (void)sh; (void)argc; (void)argv;
+    int st;
+    while (waitpid(-1, &st, 0) > 0) {
+    }
+    return 0;
+}
+
 static int bi_shift(Shell *sh, int argc, char **argv) {
     long n = 1;
     if (argc > 2) {
@@ -394,12 +458,14 @@ static const Builtin g_builtins[] = {
     {"history", bi_history, "show command history"},
     {"pwd", bi_pwd, "print the working directory"},
     {"shift", bi_shift, "drop positional parameters"},
+    {"read", bi_read, "read a line into variables"},
     {"set", bi_set, "list variables or set positional parameters"},
     {"source", bi_source, "run a file in the current shell"},
     {"true", bi_true, "succeed"},
     {"type", bi_type, "describe how a name would be run"},
     {"unalias", bi_unalias, "remove aliases"},
     {"unset", bi_unset, "remove variables"},
+    {"wait", bi_wait, "wait for background jobs"},
 };
 
 const Builtin *builtin_table(size_t *count) {

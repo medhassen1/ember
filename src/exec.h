@@ -22,4 +22,7 @@ char *find_in_path(const Shell *sh, const char *name);
  * meaning an interactive reader should prompt for another line. */
 int source_needs_more(const char *src);
 
+/* Collect finished background children so they do not linger as zombies. */
+void exec_reap_background(void);
+
 #endif

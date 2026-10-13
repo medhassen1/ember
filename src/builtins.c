@@ -308,21 +308,20 @@ static int bi_set(Shell *sh, int argc, char **argv) {
         }
         return 0;
     }
-    int i = 1;
-    /* Option flags such as -e or -x are accepted and ignored for now. */
-    while (i < argc && argv[i][0] == '-' && argv[i][1] && strcmp(argv[i], "--") != 0) i++;
-    if (i < argc && strcmp(argv[i], "--") == 0) i++;
-    if (i > 1 || (argc > 1 && strcmp(argv[1], "--") == 0)) {
-        if (i < argc || strcmp(argv[argc - 1], "--") == 0 || argc == i) {
-            shell_set_params(sh, argv + i, (size_t)(argc - i));
+    /* Option flags such as -e or -x are accepted and ignored for now.
+     * Anything after the flags (or after "--") replaces the positional parameters. */
+    int i = 1, dashdash = 0;
+    while (i < argc && argv[i][0] == '-' && argv[i][1]) {
+        if (strcmp(argv[i], "--") == 0) {
+            dashdash = 1;
+            i++;
+            break;
         }
-    } else {
-        shell_set_params(sh, argv + 1, (size_t)(argc - 1));
+        i++;
     }
+    if (dashdash || i < argc) shell_set_params(sh, argv + i, (size_t)(argc - i));
     return 0;
 }
-
-extern const Builtin g_builtins[];
 
 static int bi_type(Shell *sh, int argc, char **argv) {
     int status = 0;
@@ -356,7 +355,7 @@ static int bi_help(Shell *sh, int argc, char **argv) {
     return 0;
 }
 
-const Builtin g_builtins[] = {
+static const Builtin g_builtins[] = {
     {":", bi_colon, "do nothing, successfully"},
     {".", bi_source, "run a file in the current shell"},
     {"alias", bi_alias, "define or show aliases"},

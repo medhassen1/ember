@@ -1,0 +1,5 @@
+ember says: hello
+say
+alias say="echo ember says:"
+say is aliased to `echo ember says:'
+ember: type: say: not found

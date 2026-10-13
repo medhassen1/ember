@@ -150,6 +150,17 @@ char *tokenize(const char *src, TokenList *out) {
                         str_free(&word);
                         return err;
                     }
+                } else if (src[i] == '(' || src[i] == ')') {
+                    Str msg;
+                    str_init(&msg);
+                    if (src[i] == '(' && word.len > 0 && word.data[word.len - 1] == '$')
+                        str_puts(&msg, "command substitution is not supported yet");
+                    else
+                        str_printf(&msg, "syntax error near unexpected token `%c'", src[i]);
+                    str_free(&word);
+                    char *result = str_take(&msg);
+                    str_free(&msg);
+                    return result;
                 } else {
                     str_putc(&word, src[i++]);
                 }

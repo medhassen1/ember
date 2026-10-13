@@ -281,3 +281,43 @@ static int bi_unalias(Shell *sh, int argc, char **argv) {
     }
     return status;
 }
+
+static int bi_history(Shell *sh, int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "-c") == 0) {
+        history_clear(&sh->history);
+        return 0;
+    }
+    size_t n = history_len(&sh->history), start = 0;
+    if (argc > 1) {
+        long want = atol(argv[1]);
+        if (want > 0 && (size_t)want < n) start = n - (size_t)want;
+    }
+    for (size_t i = start; i < n; i++) {
+        printf("%5lu  %s\n", history_number(&sh->history, i), history_get(&sh->history, i));
+    }
+    return 0;
+}
+
+static int bi_set(Shell *sh, int argc, char **argv) {
+    if (argc == 1) {
+        for (size_t i = 0; i < shell_var_count(sh); i++) {
+            const Var *v = shell_var_at(sh, i);
+            printf("%s=", v->name);
+            print_quoted(v->value);
+            putchar('\n');
+        }
+        return 0;
+    }
+    int i = 1;
+    /* Option flags such as -e or -x are accepted and ignored for now. */
+    while (i < argc && argv[i][0] == '-' && argv[i][1] && strcmp(argv[i], "--") != 0) i++;
+    if (i < argc && strcmp(argv[i], "--") == 0) i++;
+    if (i > 1 || (argc > 1 && strcmp(argv[1], "--") == 0)) {
+        if (i < argc || strcmp(argv[argc - 1], "--") == 0 || argc == i) {
+            shell_set_params(sh, argv + i, (size_t)(argc - i));
+        }
+    } else {
+        shell_set_params(sh, argv + 1, (size_t)(argc - 1));
+    }
+    return 0;
+}

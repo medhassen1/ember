@@ -179,3 +179,91 @@ static void apply_aliases(Shell *sh, Vec *words) {
     }
     vec_free_all(&seen);
 }
+
+/* ---- running one command -------------------------------------------- */
+
+static int status_from_wait(int st) {
+    if (WIFEXITED(st)) return WEXITSTATUS(st);
+    if (WIFSIGNALED(st)) return 128 + WTERMSIG(st);
+    return 1;
+}
+
+static int wait_for(pid_t pid) {
+    int st;
+    while (waitpid(pid, &st, 0) < 0) {
+        if (errno != EINTR) return 1;
+    }
+    return status_from_wait(st);
+}
+
+/* Replace the process with `argv`; only returns on failure (126 or 127). */
+static int exec_external(Shell *sh, char **argv) {
+    char *path = find_in_path(sh, argv[0]);
+    if (!path) {
+        struct stat st;
+        if (strchr(argv[0], '/') && stat(argv[0], &st) == 0) {
+            fprintf(stderr, "ember: %s: %s\n", argv[0], S_ISDIR(st.st_mode) ? "Is a directory" : "Permission denied");
+            return 126;
+        }
+        if (strchr(argv[0], '/')) fprintf(stderr, "ember: %s: No such file or directory\n", argv[0]);
+        else fprintf(stderr, "ember: %s: command not found\n", argv[0]);
+        return 127;
+    }
+    char **env = shell_build_env(sh);
+    execve(path, argv, env);
+    int e = errno;
+    fprintf(stderr, "ember: %s: %s\n", argv[0], strerror(e));
+    shell_free_env(env);
+    xfree(path);
+    return 126;
+}
+
+typedef struct {
+    char *name;
+    char *old;      /* previous value, NULL if it was unset */
+    int was_exported;
+} SavedVar;
+
+/* Evaluate NAME=value assignments. When `temporary`, remember old values so
+ * restore_assigns can undo them after the command. */
+static size_t apply_assigns(Shell *sh, const Command *cmd, SavedVar **saved, int temporary) {
+    size_t n = cmd->assigns.len;
+    *saved = temporary ? xcalloc(n ? n : 1, sizeof(SavedVar)) : NULL;
+    for (size_t i = 0; i < n; i++) {
+        const char *raw = cmd->assigns.items[i];
+        const char *eq = strchr(raw, '=');
+        char *name = xstrndup(raw, (size_t)(eq - raw));
+        char *value = expand_word_string(sh, eq + 1);
+        if (temporary) {
+            const char *old = shell_get(sh, name);
+            (*saved)[i].name = xstrdup(name);
+            (*saved)[i].old = old ? xstrdup(old) : NULL;
+            (*saved)[i].was_exported = shell_is_exported(sh, name);
+        }
+        shell_set(sh, name, value);
+        if (temporary) shell_export(sh, name);
+        xfree(name);
+        xfree(value);
+    }
+    return n;
+}
+
+static void restore_assigns(Shell *sh, SavedVar *saved, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (saved[i].old) {
+            shell_set(sh, saved[i].name, saved[i].old);
+            if (!saved[i].was_exported) {
+                /* re-set without the export flag */
+                char *val = xstrdup(saved[i].old);
+                shell_unset(sh, saved[i].name);
+                shell_set(sh, saved[i].name, val);
+                xfree(val);
+            }
+        } else {
+            shell_unset(sh, saved[i].name);
+        }
+        xfree(saved[i].name);
+        xfree(saved[i].old);
+    }
+    xfree(saved);
+}

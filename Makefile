@@ -1,3 +1,5 @@
+.DEFAULT_GOAL := all
+
 CC      ?= gcc
 WARN    := -Wall -Wextra -Wpedantic -Wshadow -Wformat=2
 CFLAGS  ?= -O2

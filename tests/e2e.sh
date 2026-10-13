@@ -156,3 +156,57 @@ check "help lists builtins" "1" 0 'help | grep -c "^cd" '
 check "set lists variables" "1" 0 'ZZ=1; set | grep -c "^ZZ="'
 check "set -- clears params" "0" 0 'set -- a b; set --; echo $#'
 check "set -e keeps params" "2" 0 'set -- a b; set -e; echo $#'
+
+# ---- errors and statuses ---------------------------------------------------------------
+check_err "command not found" "command not found" 127 'nosuchcommand'
+check_err "not found with path" "No such file or directory" 127 './nonexistent'
+check_err "directory is not executable" "Is a directory" 126 '/tmp'
+check_err "permission denied" "Permission denied" 126 'echo hi > noexec; ./noexec'
+check "not found status in list" "127" 0 'nosuch 2>/dev/null; echo $?'
+check "signal death status" "143" 0 'sh -c "kill -TERM \$\$"; echo $?'
+check_err "unterminated quote" "unterminated" 2 "echo 'abc"
+check_err "dangling pipe" "unexpected end of input" 2 'echo a |'
+check_err "leading pipe" "unexpected token" 2 '| a'
+check_err "double semicolon-like" "unexpected token" 2 '; echo'
+check_err "redirect without target" "newline" 2 $'echo >\n'
+
+check "syntax error stops everything" "" 2 'echo before; echo ('
+check_err "exit with junk" "numeric argument required" 2 'exit abc'
+check_err "exit too many" "too many arguments" 1 'exit 1 2'
+
+# ---- command line modes -------------------------------------------------------------------
+mode() { # NAME EXPECTED STATUS ARGS...
+    local name=$1 want=$2 want_rc=$3 got rc
+    shift 3
+    got=$(cd "$TMP" && "$EMBER" "$@" 2>/dev/null </dev/null; echo "rc=$?")
+    rc=${got##*rc=}
+    got=${got%rc=*}
+    got=${got%$'\n'}
+    if [[ "$got" == "$want" && "$rc" == "$want_rc" ]]; then PASS=$((PASS + 1)); else
+        FAIL=$((FAIL + 1)); printf 'FAIL %s\n  expected %q rc %s, got %q rc %s\n' "$name" "$want" "$want_rc" "$got" "$rc"
+    fi
+}
+mode "-c name and args" "prog a b 2" 0 -c 'echo $0 $1 $2 $#' prog a b
+
+printf 'echo $1 $2\n' > "$TMP/s.sh"
+mode "script file runs" "arg1 arg2" 0 s.sh arg1 arg2
+printf 'echo one\nexit 9\necho two\n' > "$TMP/x.sh"
+mode "script exit status" "one" 9 x.sh
+mode "missing script" "" 127 nosuch.sh
+mode "version" "ember 0.1.0" 0 --version
+mode "missing -c argument" "" 2 -c
+mode "unknown option" "" 2 --bogus
+printf '#!/usr/bin/env ember\necho shebang ok\n' > "$TMP/h.sh"
+mode "shebang line is a comment" "shebang ok" 0 h.sh
+stdin_case() {
+    local got
+    got=$(printf '%s\n' "$2" | "$EMBER" 2>/dev/null; echo "rc=$?")
+    if [[ "$got" == "$3"$'\n'"rc=$4" || "$got" == "$3rc=$4" ]]; then PASS=$((PASS + 1)); else
+        FAIL=$((FAIL + 1)); printf 'FAIL %s: got %q\n' "$1" "$got"
+    fi
+}
+stdin_case "script from stdin" 'echo from stdin' 'from stdin' 0
+stdin_case "stdin exit status" $'echo x\nexit 4' 'x' 4
+
+echo "e2e: $PASS passed, $FAIL failed"
+[[ $FAIL -eq 0 ]]

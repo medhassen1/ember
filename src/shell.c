@@ -141,3 +141,45 @@ int shell_alias_unset(Shell *sh, const char *name) {
     sh->naliases--;
     return 1;
 }
+
+/* ---- lifecycle ---- */
+
+void shell_set_params(Shell *sh, char *const *argv, size_t argc) {
+    vec_free_all(&sh->params);
+    for (size_t i = 0; i < argc; i++) vec_push(&sh->params, xstrdup(argv[i]));
+}
+
+void shell_init(Shell *sh, char **envp, const char *name) {
+    memset(sh, 0, sizeof *sh);
+    history_init(&sh->history);
+    vec_init(&sh->params);
+    sh->name = xstrdup(name ? name : "ember");
+    sh->pid = getpid();
+    for (size_t i = 0; envp && envp[i]; i++) {
+        const char *eq = strchr(envp[i], '=');
+        if (!eq || eq == envp[i]) continue;
+        char *key = xstrndup(envp[i], (size_t)(eq - envp[i]));
+        shell_set(sh, key, eq + 1);
+        shell_export(sh, key);
+        xfree(key);
+    }
+    if (!shell_get(sh, "PATH")) shell_set(sh, "PATH", "/usr/local/bin:/usr/bin:/bin");
+    if (!shell_get(sh, "IFS")) shell_set(sh, "IFS", " \t\n");
+}
+
+void shell_free(Shell *sh) {
+    for (size_t i = 0; i < sh->nvars; i++) {
+        xfree(sh->vars[i].name);
+        xfree(sh->vars[i].value);
+    }
+    xfree(sh->vars);
+    for (size_t i = 0; i < sh->naliases; i++) {
+        xfree(sh->aliases[i].name);
+        xfree(sh->aliases[i].value);
+    }
+    xfree(sh->aliases);
+    history_free(&sh->history);
+    vec_free_all(&sh->params);
+    xfree(sh->name);
+    memset(sh, 0, sizeof *sh);
+}

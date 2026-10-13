@@ -1,6 +1,6 @@
 #!/usr/bin/env ember
 # Files, append, stderr merging and cleanup.
-tmp=${TMPDIR:-/tmp}/ember-example-$$
+tmp=/tmp/ember-example-$$
 echo first > $tmp
 echo second >> $tmp
 cat $tmp

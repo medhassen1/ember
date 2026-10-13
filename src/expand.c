@@ -121,3 +121,79 @@ static void expand_dollar(Ctx *c, const char *raw, size_t *i, int quoted) {
     xfree(name);
     *i = j;
 }
+
+static void expand_tilde(Ctx *c, const char *raw, size_t *i) {
+    if (raw[*i] != '~' || (raw[*i + 1] != '\0' && raw[*i + 1] != '/')) return;
+    const char *home = shell_get(c->sh, "HOME");
+    if (!home) return;
+    add_quoted(c, home, strlen(home));
+    *i += 1;
+}
+
+static void expand_core(Shell *sh, const char *raw, int split, Vec *out) {
+    Ctx c = {sh, split, {0}, 0, out};
+    str_init(&c.cur);
+    size_t i = 0;
+    expand_tilde(&c, raw, &i);
+    while (raw[i]) {
+        char ch = raw[i];
+        if (ch == '\\') {
+            if (raw[i + 1]) {
+                add_quoted(&c, raw + i + 1, 1);
+                i += 2;
+            } else {
+                add_quoted(&c, "\\", 1);
+                i++;
+            }
+        } else if (ch == '\'') {
+            const char *end = strchr(raw + i + 1, '\'');
+            size_t n = end ? (size_t)(end - (raw + i + 1)) : strlen(raw + i + 1);
+            add_quoted(&c, raw + i + 1, n);
+            c.has = 1;
+            i += n + 2;
+        } else if (ch == '"') {
+            c.has = 1;
+            i++;
+            while (raw[i] && raw[i] != '"') {
+                if (raw[i] == '\\' && raw[i + 1] && strchr("$`\"\\\n", raw[i + 1])) {
+                    if (raw[i + 1] != '\n') add_quoted(&c, raw + i + 1, 1);
+                    i += 2;
+                } else if (raw[i] == '$') {
+                    expand_dollar(&c, raw, &i, 1);
+                } else {
+                    add_quoted(&c, raw + i, 1);
+                    i++;
+                }
+            }
+            if (raw[i] == '"') i++;
+        } else if (ch == '$') {
+            expand_dollar(&c, raw, &i, 0);
+        } else {
+            add_quoted(&c, raw + i, 1);
+            i++;
+        }
+    }
+    if (split) {
+        flush_field(&c);
+    } else {
+        vec_push(out, xstrdup(c.cur.data));
+    }
+    str_free(&c.cur);
+}
+
+void expand_word_fields(Shell *sh, const char *raw, Vec *out) {
+    expand_core(sh, raw, 1, out);
+}
+
+char *expand_word_string(Shell *sh, const char *raw) {
+    Vec v;
+    vec_init(&v);
+    expand_core(sh, raw, 0, &v);
+    char *result = v.items[0];
+    vec_free(&v);
+    return result;
+}
+
+void expand_words(Shell *sh, const Vec *raw_words, Vec *out) {
+    for (size_t i = 0; i < raw_words->len; i++) expand_word_fields(sh, raw_words->items[i], out);
+}

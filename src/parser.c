@@ -109,3 +109,69 @@ static char *parse_command(Parser *p, Command **out) {
     *out = cmd;
     return NULL;
 }
+
+static char *parse_pipeline(Parser *p, Pipeline **out) {
+    Pipeline *pl = pipeline_new();
+    if (peek(p)->type == T_WORD && strcmp(peek(p)->text, "!") == 0) {
+        advance(p);
+        pl->negate = 1;
+    }
+    for (;;) {
+        Command *cmd;
+        char *err = parse_command(p, &cmd);
+        if (err) {
+            pipeline_free(pl);
+            return err;
+        }
+        pipeline_add(pl, cmd);
+        if (!accept(p, T_PIPE)) break;
+        skip_newlines(p);
+    }
+    *out = pl;
+    return NULL;
+}
+
+char *parse_tokens(const TokenList *tokens, List *out) {
+    Parser p = {tokens->items, 0};
+    skip_newlines(&p);
+    while (peek(&p)->type == T_SEMI) {
+        /* A leading ';' is a syntax error, unlike blank lines. */
+        return unexpected(peek(&p));
+    }
+    while (peek(&p)->type != T_EOF) {
+        Pipeline *pl;
+        char *err = parse_pipeline(&p, &pl);
+        if (err) return err;
+        ListOp op = OP_SEQ;
+        const Token *t = peek(&p);
+        if (t->type == T_AND_IF || t->type == T_OR_IF) {
+            op = t->type == T_AND_IF ? OP_AND : OP_OR;
+            advance(&p);
+            skip_newlines(&p);
+            if (peek(&p)->type == T_EOF) {
+                pipeline_free(pl);
+                return xstrdup("syntax error: unexpected end of input");
+            }
+        } else if (t->type == T_SEMI || t->type == T_AMP) {
+            op = t->type == T_AMP ? OP_BG : OP_SEQ;
+            advance(&p);
+            skip_newlines(&p);
+        } else if (t->type == T_NEWLINE) {
+            skip_newlines(&p);
+        } else if (t->type != T_EOF) {
+            pipeline_free(pl);
+            return unexpected(t);
+        }
+        list_add(out, pl, op);
+    }
+    return NULL;
+}
+
+char *parse_source(const char *src, List *out) {
+    TokenList toks;
+    tokens_init(&toks);
+    char *err = tokenize(src, &toks);
+    if (!err) err = parse_tokens(&toks, out);
+    tokens_free(&toks);
+    return err;
+}

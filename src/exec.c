@@ -268,6 +268,18 @@ static void restore_assigns(Shell *sh, SavedVar *saved, size_t n) {
     xfree(saved);
 }
 
+/* In a child process: make `NAME=value` prefixes part of the environment, then exec. */
+static int exec_with_assigns(Shell *sh, const Command *cmd, char **argv) {
+    apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+    for (size_t i = 0; i < cmd->assigns.len; i++) {
+        const char *word = cmd->assigns.items[i];
+        char *name = xstrndup(word, (size_t)(strchr(word, '=') - word));
+        shell_export(sh, name);
+        xfree(name);
+    }
+    return exec_external(sh, argv);
+}
+
 /* Run one simple command. When `in_child` the process is already a forked
  * child (pipeline stage or background job) and external programs are exec'd
  * directly instead of forking again. */
@@ -308,14 +320,7 @@ static int run_command(Shell *sh, const Command *cmd, int in_child) {
         if (apply_redirs(sh, cmd, NULL) < 0) {
             status = 1;
         } else {
-            apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
-            for (size_t i = 0; i < cmd->assigns.len; i++) {
-                const char *eq = strchr(cmd->assigns.items[i], '=');
-                char *name = xstrndup(cmd->assigns.items[i], (size_t)(eq - (char *)cmd->assigns.items[i]));
-                shell_export(sh, name);
-                xfree(name);
-            }
-            status = exec_external(sh, argv);
+            status = exec_with_assigns(sh, cmd, argv);
         }
     } else {
         fflush(NULL);
@@ -326,14 +331,7 @@ static int run_command(Shell *sh, const Command *cmd, int in_child) {
         } else if (pid == 0) {
             int code = 1;
             if (apply_redirs(sh, cmd, NULL) == 0) {
-                apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
-                for (size_t i = 0; i < cmd->assigns.len; i++) {
-                    const char *eq = strchr(cmd->assigns.items[i], '=');
-                    char *name = xstrndup(cmd->assigns.items[i], (size_t)(eq - (char *)cmd->assigns.items[i]));
-                    shell_export(sh, name);
-                    xfree(name);
-                }
-                code = exec_external(sh, argv);
+                code = exec_with_assigns(sh, cmd, argv);
             }
             fflush(NULL);
             _exit(code);

@@ -116,3 +116,45 @@ char *str_take(Str *s) {
     s->data[0] = '\0';
     return out;
 }
+
+/* ---- Vec ------------------------------------------------------------- */
+
+void vec_init(Vec *v) {
+    v->items = NULL;
+    v->len = v->cap = 0;
+}
+
+void vec_push(Vec *v, void *item) {
+    if (v->len == v->cap) {
+        v->cap = v->cap ? v->cap * 2 : 8;
+        v->items = xrealloc(v->items, v->cap * sizeof(void *));
+    }
+    v->items[v->len++] = item;
+}
+
+void *vec_pop(Vec *v) {
+    return v->len ? v->items[--v->len] : NULL;
+}
+
+void vec_remove(Vec *v, size_t index) {
+    if (index >= v->len) return;
+    memmove(v->items + index, v->items + index + 1, (v->len - index - 1) * sizeof(void *));
+    v->len--;
+}
+
+void vec_free(Vec *v) {
+    xfree(v->items);
+    vec_init(v);
+}
+
+void vec_free_all(Vec *v) {
+    for (size_t i = 0; i < v->len; i++) xfree(v->items[i]);
+    vec_free(v);
+}
+
+char **vec_to_argv(const Vec *v) {
+    char **argv = xmalloc((v->len + 1) * sizeof(char *));
+    for (size_t i = 0; i < v->len; i++) argv[i] = v->items[i];
+    argv[v->len] = NULL;
+    return argv;
+}

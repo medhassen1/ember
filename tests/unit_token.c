@@ -90,6 +90,13 @@ TEST(token_reports_unterminated_quotes) {
     EXPECT_TOKENS("echo \"oops", "ERR:unterminated double quote");
 }
 
+TEST(token_rejects_unquoted_parentheses) {
+    EXPECT_TOKENS("echo (", "ERR:syntax error near unexpected token `('");
+    EXPECT_TOKENS("a ) b", "ERR:syntax error near unexpected token `)'");
+    EXPECT_TOKENS("echo $(date)", "ERR:command substitution is not supported yet");
+    EXPECT_TOKENS("echo '(' \\( \"(\"", "echo '(' \\( \"(\"");
+}
+
 TEST(token_does_not_leak) {
     long before = xalloc_live();
     char *r = render("a | b > c 2>&1 ; d 'e f' && g");

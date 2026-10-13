@@ -20,7 +20,7 @@ ember:~$ false || echo "status was $?"
 - Expansion: `$VAR`, `${VAR}`, `$?`, `$$`, `$#`, `~` and `~/path`
 - Builtins: `cd` (with `cd -` and `OLDPWD`), `pwd`, `echo`, `export`, `unset`,
   `env`, `exit`, `true`, `false`, `type`, `alias`, `unalias`, `history`,
-  `source` / `.`, `set`
+  `source` / `.`, `set`, `shift`, `read`, `wait`, `help`
 - Modes: interactive, `-c 'command'`, and script files
 - A small termios line editor with history (arrows, Home/End, Ctrl-A/E/K/U)
 
@@ -28,9 +28,18 @@ ember:~$ false || echo "status was $?"
 
 ```bash
 make            # build ./ember
-make test       # unit tests and end-to-end tests
-make debug      # build with ASan and UBSan
+make test       # 77 unit tests, 149 end-to-end cases, pty editor tests
+make debug      # build with ASan and UBSan, then `make test`
 ```
+
+The `debug` build leaves an instrumented `./ember`; run `make clean && make`
+to go back to the optimised one.
+
+## Limitations
+
+Subshells, globbing, command substitution, here-documents, `${v:-d}`,
+`if`/`while`/functions and real job control are not here yet; see the roadmap.
+A line that uses them is rejected with a syntax error rather than misread.
 
 See `docs/ARCHITECTURE.md` for how it fits together and `docs/ROADMAP.md`
 for what is next.

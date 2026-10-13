@@ -20,7 +20,9 @@ static char *render(const char *src) {
         }
     }
     tokens_free(&t);
-    return str_take(&out);
+    char *result = str_take(&out);
+    str_free(&out);
+    return result;
 }
 
 #define EXPECT_TOKENS(src, expected)        \
@@ -49,11 +51,11 @@ TEST(token_ionumber_requires_adjacent_redirect) {
     tokens_init(&t);
     char *err = tokenize("cmd 2>err 3<in 4 >out", &t);
     CHECK(err == NULL);
-    CHECK_INT(t.items[2].type, T_IONUMBER);
-    CHECK_STR(t.items[2].text, "2");
-    CHECK_INT(t.items[6].type, T_IONUMBER);
-    CHECK_STR(t.items[6].text, "3");
-    CHECK_INT(t.items[9].type, T_WORD); /* "4" is a plain word: a blank separates it */
+    CHECK_INT(t.items[1].type, T_IONUMBER);
+    CHECK_STR(t.items[1].text, "2");
+    CHECK_INT(t.items[4].type, T_IONUMBER);
+    CHECK_STR(t.items[4].text, "3");
+    CHECK_INT(t.items[7].type, T_WORD); /* "4" is a plain word: a blank separates it */
     tokens_free(&t);
 }
 

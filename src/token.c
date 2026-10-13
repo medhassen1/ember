@@ -91,3 +91,77 @@ static char *scan_quoted(const char *src, size_t *i, Str *word) {
     str_putc(word, src[(*i)++]);
     return NULL;
 }
+
+static int all_digits(const char *s, size_t n) {
+    if (n == 0) return 0;
+    for (size_t i = 0; i < n; i++) {
+        if (!isdigit((unsigned char)s[i])) return 0;
+    }
+    return 1;
+}
+
+/* Recognise an operator at src[*i]; push it and advance. Returns 1 if matched. */
+static int scan_operator(const char *src, size_t *i, TokenList *out) {
+    char c = src[*i], n = src[*i + 1];
+    TokenType type;
+    size_t len = 1;
+    switch (c) {
+    case '|': if (n == '|') { type = T_OR_IF; len = 2; } else type = T_PIPE; break;
+    case '&': if (n == '&') { type = T_AND_IF; len = 2; } else type = T_AMP; break;
+    case ';': type = T_SEMI; break;
+    case '<': if (n == '&') { type = T_LESSAND; len = 2; } else type = T_LESS; break;
+    case '>':
+        if (n == '>') { type = T_DGREAT; len = 2; }
+        else if (n == '&') { type = T_GREATAND; len = 2; }
+        else type = T_GREAT;
+        break;
+    default: return 0;
+    }
+    tokens_push(out, type, NULL);
+    *i += len;
+    return 1;
+}
+
+char *tokenize(const char *src, TokenList *out) {
+    size_t i = 0;
+    while (src[i]) {
+        char c = src[i];
+        if (is_blank(c)) {
+            i++;
+        } else if (c == '\\' && src[i + 1] == '\n') {
+            i += 2; /* line continuation */
+        } else if (c == '\n') {
+            tokens_push(out, T_NEWLINE, NULL);
+            i++;
+        } else if (c == '#') {
+            while (src[i] && src[i] != '\n') i++;
+        } else if (scan_operator(src, &i, out)) {
+            continue;
+        } else {
+            Str word;
+            str_init(&word);
+            while (!is_word_end(src[i])) {
+                char *err;
+                if (src[i] == '\\' && src[i + 1] == '\n') {
+                    i += 2;
+                } else if (src[i] == '\\' || src[i] == '\'' || src[i] == '"') {
+                    err = scan_quoted(src, &i, &word);
+                    if (err) {
+                        str_free(&word);
+                        return err;
+                    }
+                } else {
+                    str_putc(&word, src[i++]);
+                }
+            }
+            if ((src[i] == '<' || src[i] == '>') && all_digits(word.data, word.len)) {
+                tokens_push(out, T_IONUMBER, str_take(&word));
+            } else {
+                tokens_push(out, T_WORD, str_take(&word));
+            }
+            str_free(&word);
+        }
+    }
+    tokens_push(out, T_EOF, NULL);
+    return NULL;
+}

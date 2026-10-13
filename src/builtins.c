@@ -230,3 +230,54 @@ static int bi_source(Shell *sh, int argc, char **argv) {
     xfree(found);
     return status;
 }
+
+static int bi_alias(Shell *sh, int argc, char **argv) {
+    if (argc == 1) {
+        for (size_t i = 0; i < sh->naliases; i++) {
+            printf("alias %s=", sh->aliases[i].name);
+            print_quoted(sh->aliases[i].value);
+            putchar('\n');
+        }
+        return 0;
+    }
+    int status = 0;
+    for (int i = 1; i < argc; i++) {
+        char *eq = strchr(argv[i], '=');
+        if (eq) {
+            char *name = xstrndup(argv[i], (size_t)(eq - argv[i]));
+            if (*name == '\0' || strpbrk(name, " \t/$`\"'|&;<>()")) {
+                fprintf(stderr, "ember: alias: `%s': invalid alias name\n", name);
+                status = 1;
+            } else {
+                shell_alias_set(sh, name, eq + 1);
+            }
+            xfree(name);
+        } else {
+            const char *v = shell_alias_get(sh, argv[i]);
+            if (v) {
+                printf("alias %s=", argv[i]);
+                print_quoted(v);
+                putchar('\n');
+            } else {
+                fprintf(stderr, "ember: alias: %s: not found\n", argv[i]);
+                status = 1;
+            }
+        }
+    }
+    return status;
+}
+
+static int bi_unalias(Shell *sh, int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "-a") == 0) {
+        while (sh->naliases) shell_alias_unset(sh, sh->aliases[0].name);
+        return 0;
+    }
+    int status = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!shell_alias_unset(sh, argv[i])) {
+            fprintf(stderr, "ember: unalias: %s: not found\n", argv[i]);
+            status = 1;
+        }
+    }
+    return status;
+}

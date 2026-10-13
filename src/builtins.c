@@ -321,3 +321,78 @@ static int bi_set(Shell *sh, int argc, char **argv) {
     }
     return 0;
 }
+
+extern const Builtin g_builtins[];
+
+static int bi_type(Shell *sh, int argc, char **argv) {
+    int status = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *alias = shell_alias_get(sh, argv[i]);
+        if (alias) {
+            printf("%s is aliased to `%s'\n", argv[i], alias);
+            continue;
+        }
+        if (builtin_find(argv[i])) {
+            printf("%s is a shell builtin\n", argv[i]);
+            continue;
+        }
+        char *path = find_in_path(sh, argv[i]);
+        if (path) {
+            printf("%s is %s\n", argv[i], path);
+            xfree(path);
+        } else {
+            fprintf(stderr, "ember: type: %s: not found\n", argv[i]);
+            status = 1;
+        }
+    }
+    return status;
+}
+
+static int bi_help(Shell *sh, int argc, char **argv) {
+    (void)sh; (void)argc; (void)argv;
+    size_t n;
+    const Builtin *t = builtin_table(&n);
+    for (size_t i = 0; i < n; i++) printf("%-8s %s\n", t[i].name, t[i].summary);
+    return 0;
+}
+
+const Builtin g_builtins[] = {
+    {":", bi_colon, "do nothing, successfully"},
+    {".", bi_source, "run a file in the current shell"},
+    {"alias", bi_alias, "define or show aliases"},
+    {"cd", bi_cd, "change directory"},
+    {"echo", bi_echo, "print arguments"},
+    {"env", bi_env, "print the exported environment"},
+    {"exit", bi_exit, "leave the shell"},
+    {"export", bi_export, "mark variables for export"},
+    {"false", bi_false, "fail"},
+    {"help", bi_help, "list builtins"},
+    {"history", bi_history, "show command history"},
+    {"pwd", bi_pwd, "print the working directory"},
+    {"set", bi_set, "list variables or set positional parameters"},
+    {"source", bi_source, "run a file in the current shell"},
+    {"true", bi_true, "succeed"},
+    {"type", bi_type, "describe how a name would be run"},
+    {"unalias", bi_unalias, "remove aliases"},
+    {"unset", bi_unset, "remove variables"},
+};
+
+const Builtin *builtin_table(size_t *count) {
+    *count = sizeof g_builtins / sizeof g_builtins[0];
+    return g_builtins;
+}
+
+const Builtin *builtin_find(const char *name) {
+    size_t n;
+    const Builtin *t = builtin_table(&n);
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(t[i].name, name) == 0) return &t[i];
+    }
+    return NULL;
+}
+
+int builtin_run(const Builtin *b, Shell *sh, int argc, char **argv) {
+    int status = b->fn(sh, argc, argv);
+    fflush(stdout);
+    return status;
+}

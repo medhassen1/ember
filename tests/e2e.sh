@@ -160,13 +160,10 @@ check "read one variable" "hello world" 0 'echo "hello world" > in; read x < in;
 check "read splits on IFS" "a|b|c d" 0 'echo "a b c d" > in; read x y z < in; echo "$x|$y|$z"'
 check "read into REPLY" "whole line" 0 'echo "whole line" > in; read < in; echo $REPLY'
 check "read trims blanks" "[x y]" 0 'echo "  x y  " > in; read v < in; echo "[$v]"'
-printf 'a\
-b
-' > "$TMP/cont.txt"
+printf 'a\\\nb\n' > "$TMP/cont.txt"
 check "read backslash continuation" "ab" 0 'read v < cont.txt; echo $v'
-printf '%s
-' 'a' > "$TMP/raw.txt"
-check "read -r keeps backslash" 'a' 0 'read -r v < raw.txt; echo $v'
+printf '%s\n' 'a\b' > "$TMP/raw.txt"
+check "read -r keeps backslash" 'a\b' 0 'read -r v < raw.txt; echo $v'
 check "read without -r eats backslash" 'ab' 0 'read v < raw.txt; echo $v'
 check "read at EOF fails" "1" 0 ': > empty; read x < empty; echo $?'
 check "read in a pipeline does not touch the parent" "[]" 0 'echo x | read v; echo "[$v]"'

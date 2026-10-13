@@ -39,3 +39,42 @@ static int bi_pwd(Shell *sh, int argc, char **argv) {
     }
     return err("pwd", strerror(errno));
 }
+
+static int bi_echo(Shell *sh, int argc, char **argv) {
+    (void)sh;
+    int i = 1, newline = 1, escapes = 0;
+    for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+        const char *f = argv[i] + 1;
+        int ok = 1;
+        for (; *f; f++) {
+            if (*f != 'n' && *f != 'e' && *f != 'E') ok = 0;
+        }
+        if (!ok) break;
+        for (f = argv[i] + 1; *f; f++) {
+            if (*f == 'n') newline = 0;
+            else if (*f == 'e') escapes = 1;
+            else escapes = 0;
+        }
+    }
+    for (; i < argc; i++) {
+        const char *s = argv[i];
+        if (!escapes) {
+            fputs(s, stdout);
+        } else {
+            for (; *s; s++) {
+                if (*s != '\\' || !s[1]) { putchar(*s); continue; }
+                s++;
+                switch (*s) {
+                case 'n': putchar('\n'); break;
+                case 't': putchar('\t'); break;
+                case '\\': putchar('\\'); break;
+                case 'c': return 0; /* stop output, no newline */
+                default: putchar('\\'); putchar(*s);
+                }
+            }
+        }
+        if (i + 1 < argc) putchar(' ');
+    }
+    if (newline) putchar('\n');
+    return 0;
+}

@@ -40,3 +40,23 @@ static int is_blank_line(const char *s) {
     }
     return 1;
 }
+
+int history_add(History *h, const char *line) {
+    if (is_blank_line(line)) return 0;
+    if (h->count > 0) {
+        const char *last = history_get(h, h->count - 1);
+        if (strcmp(last, line) == 0) return 0;
+    }
+    size_t slot;
+    if (h->count == HISTORY_MAX) {
+        slot = h->start;
+        xfree(h->lines[slot]);
+        h->start = (h->start + 1) % HISTORY_MAX;
+    } else {
+        slot = (h->start + h->count) % HISTORY_MAX;
+        h->count++;
+    }
+    h->lines[slot] = xstrdup(line);
+    h->total++;
+    return 1;
+}

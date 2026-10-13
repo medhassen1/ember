@@ -178,3 +178,55 @@ static int bi_env(Shell *sh, int argc, char **argv) {
     }
     return 0;
 }
+
+static int bi_exit(Shell *sh, int argc, char **argv) {
+    int code = sh->last_status;
+    if (argc > 2) {
+        fputs("ember: exit: too many arguments\n", stderr);
+        return 1;
+    }
+    if (argc == 2) {
+        char *end;
+        errno = 0;
+        long v = strtol(argv[1], &end, 10);
+        if (errno || *end || end == argv[1]) {
+            fprintf(stderr, "ember: exit: %s: numeric argument required\n", argv[1]);
+            code = 2;
+        } else {
+            code = (int)(v & 0xff);
+        }
+    }
+    sh->exiting = 1;
+    sh->exit_code = code;
+    return code;
+}
+
+static int bi_colon(Shell *sh, int argc, char **argv) {
+    (void)sh; (void)argc; (void)argv;
+    return 0;
+}
+
+static int bi_source(Shell *sh, int argc, char **argv) {
+    if (argc < 2) {
+        fprintf(stderr, "ember: %s: filename argument required\n", argv[0]);
+        return 2;
+    }
+    char *path = argv[1];
+    char *found = NULL;
+    if (!strchr(path, '/')) {
+        found = find_in_path(sh, path);
+        if (found) path = found;
+    }
+    Vec saved;
+    vec_init(&saved);
+    int had_args = argc > 2;
+    if (had_args) {
+        for (size_t i = 0; i < sh->params.len; i++) vec_push(&saved, xstrdup(sh->params.items[i]));
+        shell_set_params(sh, argv + 2, (size_t)(argc - 2));
+    }
+    int status = exec_file(sh, path);
+    if (had_args) shell_set_params(sh, (char *const *)saved.items, saved.len);
+    vec_free_all(&saved);
+    xfree(found);
+    return status;
+}

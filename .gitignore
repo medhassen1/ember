@@ -1,0 +1,6 @@
+/ember
+/build/
+*.o
+*.d
+/tests/unit_runner
+.DS_Store

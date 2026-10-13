@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end tests: run ember on small scripts and compare stdout / status.
 # usage: tests/e2e.sh [path-to-ember]
-EMBER=${1:-./ember}
+EMBER=$(realpath "${1:-./ember}")
 PASS=0
 FAIL=0
 TMP=$(mktemp -d)

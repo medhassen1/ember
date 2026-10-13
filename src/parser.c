@@ -46,3 +46,66 @@ int is_assignment_word(const char *word) {
     while (isalnum((unsigned char)word[i]) || word[i] == '_') i++;
     return word[i] == '=';
 }
+
+static int is_redirect(TokenType t) {
+    return t == T_LESS || t == T_GREAT || t == T_DGREAT || t == T_LESSAND || t == T_GREATAND;
+}
+
+static RedirKind redirect_kind(TokenType t) {
+    switch (t) {
+    case T_LESS: return R_IN;
+    case T_GREAT: return R_OUT;
+    case T_DGREAT: return R_APPEND;
+    case T_LESSAND: return R_DUP_IN;
+    default: return R_DUP_OUT;
+    }
+}
+
+static int default_fd(RedirKind k) {
+    return (k == R_IN || k == R_DUP_IN) ? 0 : 1;
+}
+
+/* Parses "[n] op word" at the cursor. */
+static char *parse_redirect(Parser *p, Command *cmd) {
+    int fd = -1;
+    if (peek(p)->type == T_IONUMBER) fd = atoi(advance(p)->text);
+    TokenType op = peek(p)->type;
+    if (!is_redirect(op)) return unexpected(peek(p));
+    advance(p);
+    const Token *target = peek(p);
+    if (target->type != T_WORD) return unexpected(target);
+    advance(p);
+    RedirKind kind = redirect_kind(op);
+    command_add_redir(cmd, fd >= 0 ? fd : default_fd(kind), kind, xstrdup(target->text));
+    return NULL;
+}
+
+static char *parse_command(Parser *p, Command **out) {
+    Command *cmd = command_new();
+    int saw_word = 0;
+    for (;;) {
+        const Token *t = peek(p);
+        if (t->type == T_WORD) {
+            advance(p);
+            if (!saw_word && is_assignment_word(t->text)) vec_push(&cmd->assigns, xstrdup(t->text));
+            else {
+                saw_word = 1;
+                vec_push(&cmd->words, xstrdup(t->text));
+            }
+        } else if (t->type == T_IONUMBER || is_redirect(t->type)) {
+            char *err = parse_redirect(p, cmd);
+            if (err) {
+                command_free(cmd);
+                return err;
+            }
+        } else {
+            break;
+        }
+    }
+    if (cmd->words.len == 0 && cmd->assigns.len == 0 && cmd->nredirs == 0) {
+        command_free(cmd);
+        return unexpected(peek(p));
+    }
+    *out = cmd;
+    return NULL;
+}

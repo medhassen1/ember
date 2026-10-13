@@ -143,45 +143,39 @@ static int has_quoting(const char *w) {
 /* Replace words[0] by its alias definition (words only), repeatedly, never
  * expanding the same alias twice. */
 static void apply_aliases(Shell *sh, Vec *words) {
-    const char *seen[8];
-    int nseen = 0;
-    while (words->len > 0 && nseen < 8) {
+    Vec seen; /* owned copies of alias names already expanded */
+    vec_init(&seen);
+    while (words->len > 0 && seen.len < 8) {
         const char *name = words->items[0];
-        if (has_quoting(name)) return;
+        if (has_quoting(name)) break;
         const char *value = shell_alias_get(sh, name);
-        if (!value) return;
-        for (int i = 0; i < nseen; i++) {
-            if (strcmp(seen[i], name) == 0) return;
+        if (!value) break;
+        int repeated = 0;
+        for (size_t i = 0; i < seen.len; i++) {
+            if (strcmp(seen.items[i], name) == 0) repeated = 1;
         }
+        if (repeated) break;
         TokenList toks;
         tokens_init(&toks);
         char *terr = tokenize(value, &toks);
-        if (terr) {
-            xfree(terr);
-            tokens_free(&toks);
-            return;
-        }
         Vec fresh;
         vec_init(&fresh);
-        for (size_t i = 0; i < toks.len && toks.items[i].type == T_WORD; i++) {
-            vec_push(&fresh, xstrdup(toks.items[i].text));
+        if (!terr) {
+            for (size_t i = 0; i < toks.len && toks.items[i].type == T_WORD; i++) {
+                vec_push(&fresh, xstrdup(toks.items[i].text));
+            }
         }
+        xfree(terr);
         tokens_free(&toks);
         if (fresh.len == 0) {
-            vec_free(&fresh);
-            return;
+            vec_free_all(&fresh);
+            break;
         }
-        seen[nseen++] = name;
-        char *old = words->items[0];
-        /* `seen` points into `old`; copy before freeing. */
-        char *keep = xstrdup(old);
-        seen[nseen - 1] = keep;
+        vec_push(&seen, xstrdup(name));
+        xfree(words->items[0]);
         for (size_t i = 1; i < words->len; i++) vec_push(&fresh, words->items[i]);
-        xfree(old);
         vec_free(words);
         *words = fresh;
-        /* leak-free: keep is released below via a small trick */
-        xfree(keep);
-        seen[nseen - 1] = "";
     }
+    vec_free_all(&seen);
 }

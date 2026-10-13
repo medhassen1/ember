@@ -93,3 +93,26 @@ void str_putn(Str *s, const char *p, size_t n) {
 void str_puts(Str *s, const char *p) {
     str_putn(s, p, strlen(p));
 }
+
+void str_printf(Str *s, const char *fmt, ...) {
+    va_list ap, copy;
+    va_start(ap, fmt);
+    va_copy(copy, ap);
+    int n = vsnprintf(NULL, 0, fmt, copy);
+    va_end(copy);
+    if (n > 0) {
+        str_reserve(s, (size_t)n);
+        vsnprintf(s->data + s->len, (size_t)n + 1, fmt, ap);
+        s->len += (size_t)n;
+    }
+    va_end(ap);
+}
+
+char *str_take(Str *s) {
+    char *out = s->data;
+    s->cap = 16;
+    s->len = 0;
+    s->data = xmalloc(s->cap);
+    s->data[0] = '\0';
+    return out;
+}

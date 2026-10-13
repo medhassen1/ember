@@ -122,3 +122,36 @@ check "env lists exported" "A=1" 0 'export A=1; env | grep ^A='
 check "assignment-only keeps shell var" "7" 0 'N=7; echo $N'
 check_err "export invalid name" "not a valid identifier" 1 'export 1bad=x'
 check "export prints sorted quoted" 'export ZED="a b"' 0 'export ZED="a b"; export | grep ^export\ ZED'
+
+# ---- builtins ---------------------------------------------------------------------
+check "pwd" "$TMP" 0 'pwd'
+check "cd and pwd" "/" 0 'cd /; pwd'
+check "cd relative" "$TMP/sub" 0 'mkdir sub; cd sub; pwd'
+check "cd dash returns" "$TMP" 0 'mkdir -p d; cd d; cd - >/dev/null; pwd'
+check "cd dash prints" "$TMP" 0 'mkdir -p d; cd d; cd -'
+check "cd updates PWD" "/tmp" 0 'cd /tmp; echo $PWD'
+check "cd with HOME" "$HOME" 0 'cd; pwd'
+check "cd sets OLDPWD" "$TMP" 0 'cd /; echo $OLDPWD'
+check_err "cd missing dir" "No such file" 1 'cd /definitely/not/here'
+check_err "cd too many" "too many arguments" 1 'cd a b'
+check "type builtin" "cd is a shell builtin" 0 'type cd'
+check "type external" "ls is $(command -v ls)" 0 'type ls'
+check "type alias" "ll is aliased to \`ls -l'" 0 "alias ll='ls -l'; type ll"
+check_err "type unknown" "not found" 1 'type nosuchthing'
+check "alias expands" "hello alias" 0 "alias greet='echo hello'; greet alias"
+check "alias with arguments" "x y z" 0 "alias e='echo x'; e y z"
+check "alias chains" "base" 0 "alias a=b; alias b='echo base'; a"
+check "alias loop terminates" "ok" 0 "alias echo='echo'; echo ok"
+check "unalias" "gone" 0 "alias q='echo no'; unalias q; q 2>/dev/null || echo gone"
+check "alias listing" "alias zz=\"echo hi\"" 0 "alias zz='echo hi'; alias"
+check "quoted word bypasses alias" "real" 0 "alias echo='printf nope'; \\echo real"
+check ". sources a file" "from file" 0 'echo "echo from file" > lib.sh; . ./lib.sh'
+check "source shares variables" "42" 0 'echo "V=42" > v.sh; source ./v.sh; echo $V'
+check "source with args" "a b" 0 'echo "echo \$1 \$2" > p.sh; . ./p.sh a b'
+check "source restores params" "orig" 0 'set -- orig; echo "true" > n.sh; . ./n.sh x; echo $1'
+check "history is empty in scripts" "" 0 'history'
+check "colon" "" 0 ':'
+check "help lists builtins" "1" 0 'help | grep -c "^cd" '
+check "set lists variables" "1" 0 'ZZ=1; set | grep -c "^ZZ="'
+check "set -- clears params" "0" 0 'set -- a b; set --; echo $#'
+check "set -e keeps params" "2" 0 'set -- a b; set -e; echo $#'

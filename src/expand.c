@@ -71,6 +71,9 @@ static void add_expansion(Ctx *c, const char *value, int quoted) {
     if (!ifs) ifs = " \t\n";
     for (const char *p = value; *p; p++) {
         if (strchr(ifs, *p)) {
+            /* Whitespace delimiters collapse; any other IFS character ends a
+             * field even when that field is empty ("a::b" has three fields). */
+            if (*p != ' ' && *p != '\t' && *p != '\n') c->has = 1;
             flush_field(c);
         } else {
             str_putc(&c->cur, *p);

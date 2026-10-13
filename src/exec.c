@@ -267,3 +267,81 @@ static void restore_assigns(Shell *sh, SavedVar *saved, size_t n) {
     }
     xfree(saved);
 }
+
+/* Run one simple command. When `in_child` the process is already a forked
+ * child (pipeline stage or background job) and external programs are exec'd
+ * directly instead of forking again. */
+static int run_command(Shell *sh, const Command *cmd, int in_child) {
+    Vec raw, argv_v;
+    vec_init(&raw);
+    vec_init(&argv_v);
+    for (size_t i = 0; i < cmd->words.len; i++) vec_push(&raw, xstrdup(cmd->words.items[i]));
+    apply_aliases(sh, &raw);
+    expand_words(sh, &raw, &argv_v);
+    vec_free_all(&raw);
+
+    int status = 0;
+    if (argv_v.len == 0) {
+        /* Assignment-only or redirection-only command. */
+        RedirState st = {.n = 0};
+        if (apply_redirs(sh, cmd, in_child ? NULL : &st) < 0) status = 1;
+        if (!in_child) restore_redirs(&st);
+        if (status == 0) apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+        vec_free_all(&argv_v);
+        return status;
+    }
+
+    char **argv = vec_to_argv(&argv_v);
+    int argc = (int)argv_v.len;
+    const Builtin *builtin = builtin_find(argv[0]);
+
+    if (builtin) {
+        SavedVar *saved;
+        size_t nsaved = apply_assigns(sh, cmd, &saved, 1);
+        RedirState st = {.n = 0};
+        if (apply_redirs(sh, cmd, &st) < 0) status = 1;
+        else status = builtin_run(builtin, sh, argc, argv);
+        fflush(stdout);
+        restore_redirs(&st);
+        restore_assigns(sh, saved, nsaved);
+    } else if (in_child) {
+        if (apply_redirs(sh, cmd, NULL) < 0) {
+            status = 1;
+        } else {
+            apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+            for (size_t i = 0; i < cmd->assigns.len; i++) {
+                const char *eq = strchr(cmd->assigns.items[i], '=');
+                char *name = xstrndup(cmd->assigns.items[i], (size_t)(eq - (char *)cmd->assigns.items[i]));
+                shell_export(sh, name);
+                xfree(name);
+            }
+            status = exec_external(sh, argv);
+        }
+    } else {
+        fflush(NULL);
+        pid_t pid = fork();
+        if (pid < 0) {
+            fprintf(stderr, "ember: fork: %s\n", strerror(errno));
+            status = 1;
+        } else if (pid == 0) {
+            int code = 1;
+            if (apply_redirs(sh, cmd, NULL) == 0) {
+                apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+                for (size_t i = 0; i < cmd->assigns.len; i++) {
+                    const char *eq = strchr(cmd->assigns.items[i], '=');
+                    char *name = xstrndup(cmd->assigns.items[i], (size_t)(eq - (char *)cmd->assigns.items[i]));
+                    shell_export(sh, name);
+                    xfree(name);
+                }
+                code = exec_external(sh, argv);
+            }
+            fflush(NULL);
+            _exit(code);
+        } else {
+            status = wait_for(pid);
+        }
+    }
+    xfree(argv);
+    vec_free_all(&argv_v);
+    return status;
+}

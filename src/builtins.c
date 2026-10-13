@@ -1,5 +1,6 @@
 #include "builtins.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -109,5 +110,71 @@ static int bi_cd(Shell *sh, int argc, char **argv) {
     if (print && getcwd(cwd, sizeof cwd)) puts(cwd);
     xfree(old);
     xfree(dest);
+    return 0;
+}
+
+static int valid_name(const char *s) {
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return 0;
+    for (size_t i = 1; s[i]; i++) {
+        if (!(isalnum((unsigned char)s[i]) || s[i] == '_')) return 0;
+    }
+    return 1;
+}
+
+static void print_quoted(const char *v) {
+    putchar('"');
+    for (; *v; v++) {
+        if (*v == '"' || *v == '\\' || *v == '$' || *v == '`') putchar('\\');
+        putchar(*v);
+    }
+    putchar('"');
+}
+
+static int bi_export(Shell *sh, int argc, char **argv) {
+    if (argc == 1) {
+        for (size_t i = 0; i < shell_var_count(sh); i++) {
+            const Var *v = shell_var_at(sh, i);
+            if (!v->exported) continue;
+            printf("export %s=", v->name);
+            print_quoted(v->value);
+            putchar('\n');
+        }
+        return 0;
+    }
+    int status = 0;
+    for (int i = 1; i < argc; i++) {
+        char *eq = strchr(argv[i], '=');
+        char *name = eq ? xstrndup(argv[i], (size_t)(eq - argv[i])) : xstrdup(argv[i]);
+        if (!valid_name(name)) {
+            fprintf(stderr, "ember: export: `%s': not a valid identifier\n", argv[i]);
+            status = 1;
+        } else {
+            if (eq) shell_set(sh, name, eq + 1);
+            shell_export(sh, name);
+        }
+        xfree(name);
+    }
+    return status;
+}
+
+static int bi_unset(Shell *sh, int argc, char **argv) {
+    int status = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!valid_name(argv[i])) {
+            fprintf(stderr, "ember: unset: `%s': not a valid identifier\n", argv[i]);
+            status = 1;
+            continue;
+        }
+        shell_unset(sh, argv[i]);
+    }
+    return status;
+}
+
+static int bi_env(Shell *sh, int argc, char **argv) {
+    (void)argc; (void)argv;
+    for (size_t i = 0; i < shell_var_count(sh); i++) {
+        const Var *v = shell_var_at(sh, i);
+        if (v->exported) printf("%s=%s\n", v->name, v->value);
+    }
     return 0;
 }

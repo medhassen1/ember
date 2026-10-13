@@ -1,6 +1,7 @@
 #include "parser.h"
 
 #include <ctype.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -117,7 +118,7 @@ static char *parse_pipeline(Parser *p, Pipeline **out) {
         pl->negate = 1;
     }
     for (;;) {
-        Command *cmd;
+        Command *cmd = NULL;
         char *err = parse_command(p, &cmd);
         if (err) {
             pipeline_free(pl);
@@ -134,10 +135,8 @@ static char *parse_pipeline(Parser *p, Pipeline **out) {
 char *parse_tokens(const TokenList *tokens, List *out) {
     Parser p = {tokens->items, 0};
     skip_newlines(&p);
-    while (peek(&p)->type == T_SEMI) {
-        /* A leading ';' is a syntax error, unlike blank lines. */
-        return unexpected(peek(&p));
-    }
+    /* A leading ';' is a syntax error, unlike blank lines. */
+    if (peek(&p)->type == T_SEMI) return unexpected(peek(&p));
     while (peek(&p)->type != T_EOF) {
         Pipeline *pl;
         char *err = parse_pipeline(&p, &pl);

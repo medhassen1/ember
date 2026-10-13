@@ -145,6 +145,8 @@ TEST(parser_rejects_bad_syntax) {
     CHECK(strstr(g_err, "end of input") != NULL);
     CHECK(!parse("; a", &l));
     CHECK(!parse("a >", &l));
+    CHECK(strstr(g_err, "end of input") != NULL);
+    CHECK(!parse("a >\nb", &l));
     CHECK(strstr(g_err, "newline") != NULL);
     CHECK(!parse("a > > b", &l));
     CHECK(!parse("echo 'x", &l));

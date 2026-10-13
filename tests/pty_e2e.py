@@ -47,8 +47,11 @@ class Session:
                 self.buf += data.decode(errors="replace")
         raise AssertionError(f"timed out waiting for {pattern!r}; saw {self.buf!r}")
 
-    def expect_prompt(self):
-        self.read_until(r"\$ \r*$")
+    def expect_prompt(self, after_command=False):
+        # A redraw after Ctrl-U or Ctrl-W can look exactly like a fresh prompt, so
+        # after sending a command insist on the newline produced by Enter first.
+        pattern = r"(?s)\n.*\$ \r*$" if after_command else r"\$ \r*$"
+        self.read_until(pattern)
 
     def send(self, text):
         os.write(self.fd, text.encode())
@@ -57,7 +60,7 @@ class Session:
         """Send keys (Enter appended), return the cleaned output up to the next prompt."""
         self.buf = ""
         self.send(keys + "\r")
-        self.expect_prompt()
+        self.expect_prompt(after_command=True)
         text = ANSI.sub("", self.buf).replace("\r\n", "\n").replace("\r", "\n")
         return text
 

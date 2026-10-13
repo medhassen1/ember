@@ -323,6 +323,31 @@ static int bi_set(Shell *sh, int argc, char **argv) {
     return 0;
 }
 
+static int bi_shift(Shell *sh, int argc, char **argv) {
+    long n = 1;
+    if (argc > 2) {
+        fputs("ember: shift: too many arguments\n", stderr);
+        return 1;
+    }
+    if (argc == 2) {
+        char *end;
+        n = strtol(argv[1], &end, 10);
+        if (*end || n < 0) {
+            fprintf(stderr, "ember: shift: %s: numeric argument required\n", argv[1]);
+            return 1;
+        }
+    }
+    if ((size_t)n > sh->params.len) {
+        fputs("ember: shift: shift count out of range\n", stderr);
+        return 1;
+    }
+    for (long i = 0; i < n; i++) {
+        xfree(sh->params.items[0]);
+        vec_remove(&sh->params, 0);
+    }
+    return 0;
+}
+
 static int bi_type(Shell *sh, int argc, char **argv) {
     int status = 0;
     for (int i = 1; i < argc; i++) {
@@ -368,6 +393,7 @@ static const Builtin g_builtins[] = {
     {"help", bi_help, "list builtins"},
     {"history", bi_history, "show command history"},
     {"pwd", bi_pwd, "print the working directory"},
+    {"shift", bi_shift, "drop positional parameters"},
     {"set", bi_set, "list variables or set positional parameters"},
     {"source", bi_source, "run a file in the current shell"},
     {"true", bi_true, "succeed"},

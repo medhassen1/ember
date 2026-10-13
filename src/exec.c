@@ -37,7 +37,11 @@ char *find_in_path(const Shell *sh, const char *name) {
         else str_putn(&cand, p, len);
         str_putc(&cand, '/');
         str_puts(&cand, name);
-        if (is_regular_executable(cand.data)) return str_take(&cand);
+        if (is_regular_executable(cand.data)) {
+            char *found = str_take(&cand);
+            str_free(&cand);
+            return found;
+        }
         str_free(&cand);
         if (!end) break;
         p = end + 1;

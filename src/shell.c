@@ -99,3 +99,45 @@ const Var *shell_var_at(const Shell *sh, size_t sorted_index) {
     xfree(order);
     return v;
 }
+
+/* ---- aliases ---- */
+
+static Alias *find_alias(const Shell *sh, const char *name) {
+    for (size_t i = 0; i < sh->naliases; i++) {
+        if (strcmp(sh->aliases[i].name, name) == 0) return &sh->aliases[i];
+    }
+    return NULL;
+}
+
+const char *shell_alias_get(const Shell *sh, const char *name) {
+    const Alias *a = find_alias(sh, name);
+    return a ? a->value : NULL;
+}
+
+void shell_alias_set(Shell *sh, const char *name, const char *value) {
+    Alias *a = find_alias(sh, name);
+    if (a) {
+        char *copy = xstrdup(value);
+        xfree(a->value);
+        a->value = copy;
+        return;
+    }
+    if (sh->naliases == sh->caliases) {
+        sh->caliases = sh->caliases ? sh->caliases * 2 : 8;
+        sh->aliases = xrealloc(sh->aliases, sh->caliases * sizeof(Alias));
+    }
+    sh->aliases[sh->naliases].name = xstrdup(name);
+    sh->aliases[sh->naliases].value = xstrdup(value);
+    sh->naliases++;
+}
+
+int shell_alias_unset(Shell *sh, const char *name) {
+    Alias *a = find_alias(sh, name);
+    if (!a) return 0;
+    xfree(a->name);
+    xfree(a->value);
+    size_t idx = (size_t)(a - sh->aliases);
+    memmove(a, a + 1, (sh->naliases - idx - 1) * sizeof(Alias));
+    sh->naliases--;
+    return 1;
+}

@@ -343,3 +343,91 @@ static int run_command(Shell *sh, const Command *cmd, int in_child) {
     vec_free_all(&argv_v);
     return status;
 }
+
+/* ---- pipelines and lists ---------------------------------------------- */
+
+static int run_pipeline_fg(Shell *sh, const Pipeline *pl) {
+    int status;
+    if (pl->n == 1) {
+        status = run_command(sh, pl->cmds[0], 0);
+    } else {
+        pid_t *pids = xcalloc(pl->n, sizeof(pid_t));
+        int prev_read = -1;
+        fflush(NULL);
+        for (size_t i = 0; i < pl->n; i++) {
+            int fds[2] = {-1, -1};
+            if (i + 1 < pl->n && pipe(fds) < 0) {
+                fprintf(stderr, "ember: pipe: %s\n", strerror(errno));
+                break;
+            }
+            pid_t pid = fork();
+            if (pid < 0) {
+                fprintf(stderr, "ember: fork: %s\n", strerror(errno));
+                if (fds[0] >= 0) { close(fds[0]); close(fds[1]); }
+                break;
+            }
+            if (pid == 0) {
+                if (prev_read >= 0) { dup2(prev_read, 0); close(prev_read); }
+                if (fds[1] >= 0) { dup2(fds[1], 1); close(fds[1]); close(fds[0]); }
+                int code = run_command(sh, pl->cmds[i], 1);
+                fflush(NULL);
+                _exit(code);
+            }
+            pids[i] = pid;
+            if (prev_read >= 0) close(prev_read);
+            if (fds[1] >= 0) close(fds[1]);
+            prev_read = fds[0];
+        }
+        if (prev_read >= 0) close(prev_read);
+        status = 1;
+        for (size_t i = 0; i < pl->n; i++) {
+            if (pids[i] > 0) {
+                int s = wait_for(pids[i]);
+                if (i + 1 == pl->n) status = s;
+            }
+        }
+        xfree(pids);
+    }
+    if (pl->negate) status = status == 0 ? 1 : 0;
+    return status;
+}
+
+static int run_pipeline_bg(Shell *sh, const Pipeline *pl) {
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "ember: fork: %s\n", strerror(errno));
+        return 1;
+    }
+    if (pid == 0) {
+        int null = open("/dev/null", O_RDONLY);
+        if (null >= 0) { dup2(null, 0); close(null); }
+        int code = run_pipeline_fg(sh, pl);
+        fflush(NULL);
+        _exit(code);
+    }
+    if (sh->interactive) fprintf(stderr, "[%ld]\n", (long)pid);
+    return 0;
+}
+
+void exec_reap_background(void) {
+    int st;
+    while (waitpid(-1, &st, WNOHANG) > 0) {
+    }
+}
+
+int exec_list(Shell *sh, const List *list) {
+    int status = sh->last_status;
+    ListOp prev = OP_SEQ;
+    for (size_t i = 0; i < list->n && !sh->exiting; i++) {
+        const ListItem *item = &list->items[i];
+        int skip = (prev == OP_AND && status != 0) || (prev == OP_OR && status == 0);
+        if (!skip) {
+            status = item->op == OP_BG ? run_pipeline_bg(sh, item->pipeline)
+                                       : run_pipeline_fg(sh, item->pipeline);
+            sh->last_status = status;
+        }
+        prev = item->op;
+    }
+    return status;
+}

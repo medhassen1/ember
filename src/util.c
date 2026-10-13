@@ -49,3 +49,47 @@ void xfree(void *p) {
 long xalloc_live(void) {
     return g_live;
 }
+
+/* ---- Str ------------------------------------------------------------- */
+
+void str_init(Str *s) {
+    s->cap = 16;
+    s->len = 0;
+    s->data = xmalloc(s->cap);
+    s->data[0] = '\0';
+}
+
+void str_free(Str *s) {
+    xfree(s->data);
+    s->data = NULL;
+    s->len = s->cap = 0;
+}
+
+void str_clear(Str *s) {
+    s->len = 0;
+    s->data[0] = '\0';
+}
+
+static void str_reserve(Str *s, size_t extra) {
+    size_t need = s->len + extra + 1;
+    if (need <= s->cap) return;
+    while (s->cap < need) s->cap *= 2;
+    s->data = xrealloc(s->data, s->cap);
+}
+
+void str_putc(Str *s, char c) {
+    str_reserve(s, 1);
+    s->data[s->len++] = c;
+    s->data[s->len] = '\0';
+}
+
+void str_putn(Str *s, const char *p, size_t n) {
+    str_reserve(s, n);
+    memcpy(s->data + s->len, p, n);
+    s->len += n;
+    s->data[s->len] = '\0';
+}
+
+void str_puts(Str *s, const char *p) {
+    str_putn(s, p, strlen(p));
+}

@@ -150,7 +150,7 @@ static void expand_core(Shell *sh, const char *raw, int split, Vec *out) {
             size_t n = end ? (size_t)(end - (raw + i + 1)) : strlen(raw + i + 1);
             add_quoted(&c, raw + i + 1, n);
             c.has = 1;
-            i += n + 2;
+            i += end ? n + 2 : n + 1;
         } else if (ch == '"') {
             c.has = 1;
             i++;

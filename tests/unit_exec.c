@@ -13,12 +13,17 @@ static char *capture(Shell *sh, const char *src) {
     char path[] = "/tmp/ember-unit-XXXXXX";
     int fd = mkstemp(path);
     fflush(stdout);
-    int saved = dup(STDOUT_FILENO);
+    int saved = dup(STDOUT_FILENO), saved_err = dup(STDERR_FILENO);
+    int null = open("/dev/null", O_WRONLY);
     dup2(fd, STDOUT_FILENO);
+    dup2(null, STDERR_FILENO); /* keep diagnostics out of the test log */
     exec_string(sh, src);
     fflush(stdout);
     dup2(saved, STDOUT_FILENO);
+    dup2(saved_err, STDERR_FILENO);
     close(saved);
+    close(saved_err);
+    close(null);
     close(fd);
     FILE *f = fopen(path, "r");
     Str out;

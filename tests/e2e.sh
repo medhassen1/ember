@@ -224,5 +224,19 @@ stdin_case() {
 stdin_case "script from stdin" 'echo from stdin' 'from stdin' 0
 stdin_case "stdin exit status" $'echo x\nexit 4' 'x' 4
 
+# ---- examples: every examples/*.sh must print exactly its .out file ------------
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+for script in "$ROOT"/examples/*.sh; do
+    [[ -e "$script" ]] || continue
+    want=$(cat "${script%.sh}.out")
+    got=$(cd "$TMP" && "$EMBER" "$script" 2>&1)
+    if [[ "$got" == "$want" ]]; then
+        PASS=$((PASS + 1))
+    else
+        FAIL=$((FAIL + 1))
+        printf 'FAIL example %s\n--- expected\n%s\n--- got\n%s\n' "$(basename "$script")" "$want" "$got"
+    fi
+done
+
 echo "e2e: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]

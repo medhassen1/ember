@@ -38,7 +38,9 @@ static char *unexpected(const Token *t) {
     else if (t->type == T_NEWLINE) str_puts(&msg, "syntax error near unexpected token `newline'");
     else if (t->type == T_WORD) str_printf(&msg, "syntax error near unexpected word `%s'", t->text);
     else str_printf(&msg, "syntax error near unexpected token `%s'", token_type_name(t->type));
-    return str_take(&msg);
+    char *result = str_take(&msg);
+    str_free(&msg);
+    return result;
 }
 
 int is_assignment_word(const char *word) {

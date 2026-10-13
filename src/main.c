@@ -104,3 +104,53 @@ static int run_stdin(Shell *sh) {
     str_free(&text);
     return sh->exiting ? sh->exit_code : sh->last_status;
 }
+
+int main(int argc, char **argv) {
+    Shell sh;
+    shell_init(&sh, environ, argv[0]);
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof cwd)) {
+        shell_set(&sh, "PWD", cwd);
+        shell_export(&sh, "PWD");
+    }
+    int status = 0;
+
+    if (argc >= 2 && (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-V") == 0)) {
+        puts("ember " EMBER_VERSION);
+    } else if (argc >= 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        usage(stdout);
+    } else if (argc >= 2 && strcmp(argv[1], "-c") == 0) {
+        if (argc < 3) {
+            fputs("ember: -c: option requires an argument\n", stderr);
+            usage(stderr);
+            status = 2;
+        } else {
+            if (argc > 3) {
+                xfree(sh.name);
+                sh.name = xstrdup(argv[3]);
+                shell_set_params(&sh, argv + 4, (size_t)(argc - 4));
+            }
+            status = exec_string(&sh, argv[2]);
+            if (sh.exiting) status = sh.exit_code;
+        }
+    } else if (argc >= 2 && argv[1][0] == '-' && argv[1][1] != '\0') {
+        fprintf(stderr, "ember: %s: invalid option\n", argv[1]);
+        usage(stderr);
+        status = 2;
+    } else if (argc >= 2) {
+        xfree(sh.name);
+        sh.name = xstrdup(argv[1]);
+        shell_set_params(&sh, argv + 2, (size_t)(argc - 2));
+        status = exec_file(&sh, argv[1]);
+        if (sh.exiting) status = sh.exit_code;
+    } else if (isatty(STDIN_FILENO)) {
+        sh.interactive = 1;
+        status = run_interactive(&sh);
+    } else {
+        status = run_stdin(&sh);
+    }
+
+    fflush(NULL);
+    shell_free(&sh);
+    return status;
+}

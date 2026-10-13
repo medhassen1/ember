@@ -156,6 +156,10 @@ check "help lists builtins" "1" 0 'help | grep -c "^cd" '
 check "set lists variables" "1" 0 'ZZ=1; set | grep -c "^ZZ="'
 check "set -- clears params" "0" 0 'set -- a b; set --; echo $#'
 check "set -e keeps params" "2" 0 'set -- a b; set -e; echo $#'
+check "shift" "b c 2" 0 'set -- a b c; shift; echo $1 $2 $#'
+check "shift by n" "c" 0 'set -- a b c; shift 2; echo $1'
+check_err "shift out of range" "out of range" 1 'set -- a; shift 2'
+check_err "shift junk" "numeric argument required" 1 'shift x'
 
 # ---- errors and statuses ---------------------------------------------------------------
 check_err "command not found" "command not found" 127 'nosuchcommand'

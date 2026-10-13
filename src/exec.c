@@ -431,3 +431,55 @@ int exec_list(Shell *sh, const List *list) {
     }
     return status;
 }
+
+/* ---- entry points ------------------------------------------------------- */
+
+int exec_string(Shell *sh, const char *src) {
+    List list;
+    list_init(&list);
+    char *perr = parse_source(src, &list);
+    if (perr) {
+        fprintf(stderr, "ember: %s\n", perr);
+        xfree(perr);
+        list_free(&list);
+        sh->last_status = 2;
+        return 2;
+    }
+    int status = exec_list(sh, &list);
+    list_free(&list);
+    sh->last_status = status;
+    return status;
+}
+
+int exec_file(Shell *sh, const char *path) {
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "ember: %s: %s\n", path, strerror(errno));
+        sh->last_status = 127;
+        return 127;
+    }
+    Str text;
+    str_init(&text);
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) str_putn(&text, buf, n);
+    fclose(f);
+    int status = exec_string(sh, text.data);
+    str_free(&text);
+    return status;
+}
+
+int source_needs_more(const char *src) {
+    size_t len = strlen(src);
+    while (len > 0 && src[len - 1] == '\n') len--;
+    size_t slashes = 0;
+    while (slashes < len && src[len - 1 - slashes] == '\\') slashes++;
+    if (slashes % 2 == 1) return 1;
+    List list;
+    list_init(&list);
+    char *perr = parse_source(src, &list);
+    int more = perr && (strstr(perr, "unterminated") || strstr(perr, "unexpected end of input"));
+    xfree(perr);
+    list_free(&list);
+    return more != 0;
+}

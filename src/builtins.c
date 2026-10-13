@@ -78,3 +78,36 @@ static int bi_echo(Shell *sh, int argc, char **argv) {
     if (newline) putchar('\n');
     return 0;
 }
+
+static int bi_cd(Shell *sh, int argc, char **argv) {
+    const char *target;
+    int print = 0;
+    if (argc > 2) return err("cd", "too many arguments");
+    if (argc == 1) {
+        target = shell_get(sh, "HOME");
+        if (!target || !*target) return err("cd", "HOME not set");
+    } else if (strcmp(argv[1], "-") == 0) {
+        target = shell_get(sh, "OLDPWD");
+        if (!target || !*target) return err("cd", "OLDPWD not set");
+        print = 1;
+    } else {
+        target = argv[1];
+    }
+    char *old = xstrdup(shell_get(sh, "PWD") ? shell_get(sh, "PWD") : "");
+    char *dest = xstrdup(target);
+    if (chdir(dest) != 0) {
+        fprintf(stderr, "ember: cd: %s: %s\n", dest, strerror(errno));
+        xfree(old);
+        xfree(dest);
+        return 1;
+    }
+    char cwd[PATH_MAX];
+    if (getcwd(cwd, sizeof cwd)) shell_set(sh, "PWD", cwd);
+    shell_set(sh, "OLDPWD", old);
+    shell_export(sh, "PWD");
+    shell_export(sh, "OLDPWD");
+    if (print && getcwd(cwd, sizeof cwd)) puts(cwd);
+    xfree(old);
+    xfree(dest);
+    return 0;
+}

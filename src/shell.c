@@ -58,3 +58,44 @@ int shell_unset(Shell *sh, const char *name) {
     sh->nvars--;
     return 1;
 }
+
+char **shell_build_env(const Shell *sh) {
+    size_t n = 0;
+    for (size_t i = 0; i < sh->nvars; i++) n += sh->vars[i].exported;
+    char **env = xmalloc((n + 1) * sizeof(char *));
+    size_t k = 0;
+    for (size_t i = 0; i < sh->nvars; i++) {
+        if (!sh->vars[i].exported) continue;
+        size_t nl = strlen(sh->vars[i].name), vl = strlen(sh->vars[i].value);
+        char *entry = xmalloc(nl + vl + 2);
+        memcpy(entry, sh->vars[i].name, nl);
+        entry[nl] = '=';
+        memcpy(entry + nl + 1, sh->vars[i].value, vl + 1);
+        env[k++] = entry;
+    }
+    env[k] = NULL;
+    return env;
+}
+
+void shell_free_env(char **env) {
+    if (!env) return;
+    for (size_t i = 0; env[i]; i++) xfree(env[i]);
+    xfree(env);
+}
+
+static int cmp_var(const void *a, const void *b) {
+    return strcmp((*(const Var *const *)a)->name, (*(const Var *const *)b)->name);
+}
+
+size_t shell_var_count(const Shell *sh) {
+    return sh->nvars;
+}
+
+const Var *shell_var_at(const Shell *sh, size_t sorted_index) {
+    const Var **order = xmalloc((sh->nvars + 1) * sizeof(Var *));
+    for (size_t i = 0; i < sh->nvars; i++) order[i] = &sh->vars[i];
+    qsort(order, sh->nvars, sizeof(Var *), cmp_var);
+    const Var *v = sorted_index < sh->nvars ? order[sorted_index] : NULL;
+    xfree(order);
+    return v;
+}

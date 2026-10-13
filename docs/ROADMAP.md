@@ -2,14 +2,15 @@
 
 ## Day 1 — A working shell
 - [x] Repository scaffold, Makefile, CI
-- [ ] Vector and string utilities, tracked allocator
-- [ ] Tokenizer with quoting, operators and comments
-- [ ] Parser producing an AST (pipelines, and-or lists, redirections)
-- [ ] Variable and tilde expansion
-- [ ] Executor with pipes, redirections and exit statuses
-- [ ] Builtins, aliases and history
-- [ ] Line editor, prompt, `-c` and script modes
-- [ ] Unit tests and end-to-end tests
+- [x] Vector and string utilities, tracked allocator
+- [x] Tokenizer with quoting, operators and comments
+- [x] Parser producing an AST (pipelines, and-or lists, redirections)
+- [x] Variable and tilde expansion
+- [x] Executor with pipes, redirections and exit statuses
+- [x] Builtins, aliases and history
+- [x] Line editor, prompt, `-c` and script modes
+- [x] Unit tests and end-to-end tests
+- [x] `read`, `shift`, `wait`; pty-driven tests of the line editor; example scripts
 
 ## Day 2 — Job control
 - [ ] Background jobs, `jobs`, `fg`, `bg`, `wait`

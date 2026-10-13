@@ -36,3 +36,34 @@ check_err() {
             "$name" "$script" "$want" "$want_rc" "$err"
     fi
 }
+
+# ---- basics ---------------------------------------------------------------
+check "echo" "hello world" 0 'echo hello world'
+check "echo -n" "ab" 0 'echo -n a; echo b'
+check "echo -e" $'a\tb' 0 'echo -e "a\tb"'
+check "empty command" "" 0 ''
+check "comment only" "" 0 '# nothing'
+check "trailing comment" "x" 0 'echo x # ignored'
+check "semicolons" $'1\n2\n3' 0 'echo 1; echo 2; echo 3'
+check "newlines" $'a\nb' 0 $'echo a\necho b'
+check "true/false status" "1" 0 'false; echo $?'
+check "exit status passthrough" "" 5 'exit 5'
+check "exit uses last status" "" 3 'sh -c "exit 3"; exit'
+check "exit stops the script" "a" 0 'echo a; exit 0; echo b'
+check "exit masks to 8 bits" "" 4 'exit 260'
+
+# ---- quoting and expansion --------------------------------------------------
+check "single quotes" 'a   b $HOME' 0 "echo 'a   b \$HOME'"
+check "double quotes keep spaces" 'a   b' 0 'echo "a   b"'
+check "backslash space" 'a b' 0 'echo a\ b'
+check "quote concatenation" 'abcd' 0 "echo a'b'\"c\"d"
+check "unquoted splitting" 'a b c' 0 'V="a   b   c"; echo $V'
+check "quoted no splitting" 'a   b   c' 0 'V="a   b   c"; echo "$V"'
+check "braces" 'valuex' 0 'V=value; echo ${V}x'
+check "unset is empty" '[]' 0 'echo [$NOPE]'
+check "positional params" 'b a 2' 0 'set -- a b; echo $2 $1 $#'
+check "dollar-dollar is numeric" 'yes' 0 '[ -z "" ]; case $$ in *[!0-9]*) echo no;; *) echo yes;; esac' 
+check "tilde" "$HOME/x" 0 'echo ~/x'
+check "quoted tilde" '~' 0 "echo '~'"
+check "lone dollar" '$' 0 'echo $'
+check "status variable" '0 1' 0 'true; echo -n "$? "; false; echo $?'

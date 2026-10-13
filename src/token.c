@@ -45,3 +45,49 @@ const char *token_type_name(TokenType type) {
     }
     return "?";
 }
+
+static int is_blank(char c) {
+    return c == ' ' || c == '\t';
+}
+
+static int is_operator_char(char c) {
+    return c == '|' || c == '&' || c == ';' || c == '<' || c == '>';
+}
+
+static int is_word_end(char c) {
+    return c == '\0' || c == '\n' || is_blank(c) || is_operator_char(c);
+}
+
+/* Scan one quoted or escaped unit starting at src[*i], appending it raw to
+ * `word`. Returns an error message or NULL. */
+static char *scan_quoted(const char *src, size_t *i, Str *word) {
+    char c = src[*i];
+    if (c == '\\') {
+        str_putc(word, c);
+        (*i)++;
+        if (src[*i] == '\0') return NULL; /* trailing backslash stays literal */
+        str_putc(word, src[(*i)++]);
+        return NULL;
+    }
+    if (c == '\'') {
+        size_t start = (*i)++;
+        str_putc(word, '\'');
+        while (src[*i] && src[*i] != '\'') str_putc(word, src[(*i)++]);
+        if (!src[*i]) return xstrdup("unterminated single quote");
+        str_putc(word, src[(*i)++]);
+        (void)start;
+        return NULL;
+    }
+    /* double quote */
+    str_putc(word, '"');
+    (*i)++;
+    while (src[*i] && src[*i] != '"') {
+        if (src[*i] == '\\' && src[*i + 1]) {
+            str_putc(word, src[(*i)++]);
+        }
+        str_putc(word, src[(*i)++]);
+    }
+    if (!src[*i]) return xstrdup("unterminated double quote");
+    str_putc(word, src[(*i)++]);
+    return NULL;
+}

@@ -124,7 +124,7 @@ TEST(exec_aliases_expand_only_the_command_word) {
 TEST(exec_syntax_errors_give_status_two) {
     Shell sh;
     fresh(&sh);
-    EXPECT_OUT(&sh, "echo ok; echo (", "");
+    EXPECT_OUT(&sh, "echo ok; echo ( 2>/dev/null", "");
     CHECK_INT(sh.last_status, 2);
     shell_free(&sh);
 }
@@ -159,11 +159,13 @@ TEST(exec_source_needs_more_detects_incomplete_input) {
 }
 
 TEST(exec_does_not_leak) {
+    long before = xalloc_live();
     Shell sh;
     fresh(&sh);
-    long before = xalloc_live();
     char *o = capture(&sh, "A=1 echo $A \"$HOME\" | cat; alias z='echo z'; z; export Q=1; unset Q; cd /; cd -");
     xfree(o);
-    CHECK_INT(xalloc_live(), before);
+    o = capture(&sh, "echo bad ( 2>/dev/null; nosuchcmd_xyz 2>/dev/null; echo x > /dev/null");
+    xfree(o);
     shell_free(&sh);
+    CHECK_INT(xalloc_live(), before);
 }

@@ -82,3 +82,114 @@ static Key read_escape(void) {
     }
     return KEY_NONE;
 }
+
+typedef struct {
+    Shell *sh;
+    size_t pos;   /* history index being shown; == history_len for the live line */
+    char *draft;  /* the unfinished line saved while browsing history */
+} Browse;
+
+static void history_step(Browse *br, LineBuf *b, int direction) {
+    size_t len = history_len(&br->sh->history);
+    if (direction < 0) {
+        if (br->pos == 0) return;
+        if (br->pos == len) {
+            xfree(br->draft);
+            br->draft = xstrdup(b->text.data);
+        }
+        br->pos--;
+        linebuf_set(b, history_get(&br->sh->history, br->pos));
+    } else {
+        if (br->pos >= len) return;
+        br->pos++;
+        linebuf_set(b, br->pos == len ? (br->draft ? br->draft : "") : history_get(&br->sh->history, br->pos));
+    }
+}
+
+static void apply_key(Browse *br, LineBuf *b, Key k) {
+    switch (k) {
+    case KEY_UP: history_step(br, b, -1); break;
+    case KEY_DOWN: history_step(br, b, +1); break;
+    case KEY_LEFT: linebuf_left(b); break;
+    case KEY_RIGHT: linebuf_right(b); break;
+    case KEY_HOME: linebuf_home(b); break;
+    case KEY_END: linebuf_end(b); break;
+    case KEY_DELETE: linebuf_delete(b); break;
+    case KEY_NONE: break;
+    }
+}
+
+char *lineedit_read(Shell *sh, const char *prompt) {
+    if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) return read_plain(prompt);
+
+    struct termios orig, raw;
+    if (tcgetattr(STDIN_FILENO, &orig) < 0) return read_plain(prompt);
+    raw = orig;
+    raw.c_lflag &= (tcflag_t) ~(ECHO | ICANON | ISIG | IEXTEN);
+    raw.c_iflag &= (tcflag_t) ~(IXON | ICRNL);
+    raw.c_cc[VMIN] = 1;
+    raw.c_cc[VTIME] = 0;
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
+
+    LineBuf b;
+    linebuf_init(&b);
+    Browse br = {sh, history_len(&sh->history), NULL};
+    char *result = NULL;
+    int done = 0;
+    redraw(prompt, &b);
+    while (!done) {
+        int c = read_byte();
+        switch (c) {
+        case -1:
+            done = 1;
+            break;
+        case '\r':
+        case '\n':
+            if (write(STDOUT_FILENO, "\r\n", 2) < 0) { /* ignore */ }
+            result = str_take(&b.text);
+            done = 1;
+            break;
+        case 4: /* Ctrl-D */
+            if (b.text.len == 0) {
+                if (write(STDOUT_FILENO, "\r\n", 2) < 0) { /* ignore */ }
+                done = 1;
+            } else {
+                linebuf_delete(&b);
+            }
+            break;
+        case 3: /* Ctrl-C */
+            if (write(STDOUT_FILENO, "^C\r\n", 4) < 0) { /* ignore */ }
+            result = xstrdup("");
+            done = 1;
+            break;
+        case 1: linebuf_home(&b); break;
+        case 5: linebuf_end(&b); break;
+        case 2: linebuf_left(&b); break;
+        case 6: linebuf_right(&b); break;
+        case 11: linebuf_kill_to_end(&b); break;
+        case 21: linebuf_kill_to_start(&b); break;
+        case 23: linebuf_kill_word(&b); break;
+        case 20: linebuf_transpose(&b); break;
+        case 16: history_step(&br, &b, -1); break;
+        case 14: history_step(&br, &b, +1); break;
+        case 12: /* Ctrl-L */
+            if (write(STDOUT_FILENO, "\x1b[H\x1b[2J", 7) < 0) { /* ignore */ }
+            break;
+        case 127:
+        case 8:
+            linebuf_backspace(&b);
+            break;
+        case 27:
+            apply_key(&br, &b, read_escape());
+            break;
+        default:
+            if (c >= 32) linebuf_insert(&b, (char)c);
+            break;
+        }
+        if (!done) redraw(prompt, &b);
+    }
+    tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig);
+    xfree(br.draft);
+    linebuf_free(&b);
+    return result;
+}

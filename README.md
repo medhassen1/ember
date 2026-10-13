@@ -29,11 +29,12 @@ ember:~$ false || echo "status was $?"
 ```bash
 make            # build ./ember
 make test       # 77 unit tests, 149 end-to-end cases, pty editor tests
-make debug      # build with ASan and UBSan, then `make test`
+make debug      # build ./ember with ASan and UBSan
+make test CFLAGS="-O0 -g -fsanitize=address,undefined"   # whole suite, instrumented
 ```
 
-The `debug` build leaves an instrumented `./ember`; run `make clean && make`
-to go back to the optimised one.
+Objects are rebuilt whenever the compiler flags change, so switching between
+the optimised and instrumented builds needs no `make clean`.
 
 ## Limitations
 

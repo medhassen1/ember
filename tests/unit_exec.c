@@ -38,6 +38,11 @@ static char *capture(Shell *sh, const char *src) {
     return result;
 }
 
+/* Run for side effects only; discards the captured output. */
+static void quiet(Shell *sh, const char *src) {
+    xfree(capture(sh, src));
+}
+
 static void fresh(Shell *sh) {
     char *envp[] = {(char *)"HOME=/home/unit", (char *)"PATH=/usr/bin:/bin", NULL};
     shell_init(sh, envp, "ember");
@@ -62,11 +67,11 @@ TEST(exec_runs_builtins_in_process) {
 TEST(exec_updates_last_status) {
     Shell sh;
     fresh(&sh);
-    capture(&sh, "false");
+    quiet(&sh, "false");
     CHECK_INT(sh.last_status, 1);
-    capture(&sh, "true");
+    quiet(&sh, "true");
     CHECK_INT(sh.last_status, 0);
-    capture(&sh, "nosuchcommand_xyz 2>/dev/null");
+    quiet(&sh, "nosuchcommand_xyz 2>/dev/null");
     CHECK_INT(sh.last_status, 127);
     shell_free(&sh);
 }
@@ -91,9 +96,9 @@ TEST(exec_exit_sets_flag_and_stops_the_list) {
 TEST(exec_export_and_unset_change_the_environment) {
     Shell sh;
     fresh(&sh);
-    capture(&sh, "export GREETING=hello");
+    quiet(&sh, "export GREETING=hello");
     CHECK(shell_is_exported(&sh, "GREETING"));
-    capture(&sh, "unset GREETING");
+    quiet(&sh, "unset GREETING");
     CHECK(shell_get(&sh, "GREETING") == NULL);
     shell_free(&sh);
 }
@@ -101,11 +106,11 @@ TEST(exec_export_and_unset_change_the_environment) {
 TEST(exec_prefix_assignment_is_temporary_for_builtins) {
     Shell sh;
     fresh(&sh);
-    capture(&sh, "KEEP=1");
-    capture(&sh, "KEEP=2 true");
+    quiet(&sh, "KEEP=1");
+    quiet(&sh, "KEEP=2 true");
     CHECK_STR(shell_get(&sh, "KEEP"), "1");
     CHECK(!shell_is_exported(&sh, "KEEP"));
-    capture(&sh, "TEMP=x true");
+    quiet(&sh, "TEMP=x true");
     CHECK(shell_get(&sh, "TEMP") == NULL);
     shell_free(&sh);
 }
@@ -120,7 +125,7 @@ TEST(exec_builtin_redirection_restores_stdout) {
 TEST(exec_aliases_expand_only_the_command_word) {
     Shell sh;
     fresh(&sh);
-    capture(&sh, "alias hi='echo hello'");
+    quiet(&sh, "alias hi='echo hello'");
     EXPECT_OUT(&sh, "hi world", "hello world\n");
     EXPECT_OUT(&sh, "echo hi", "hi\n");
     shell_free(&sh);

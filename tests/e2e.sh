@@ -156,6 +156,21 @@ check "help lists builtins" "1" 0 'help | grep -c "^cd" '
 check "set lists variables" "1" 0 'ZZ=1; set | grep -c "^ZZ="'
 check "set -- clears params" "0" 0 'set -- a b; set --; echo $#'
 check "set -e keeps params" "2" 0 'set -- a b; set -e; echo $#'
+check "read one variable" "hello world" 0 'echo "hello world" > in; read x < in; echo $x'
+check "read splits on IFS" "a|b|c d" 0 'echo "a b c d" > in; read x y z < in; echo "$x|$y|$z"'
+check "read into REPLY" "whole line" 0 'echo "whole line" > in; read < in; echo $REPLY'
+check "read trims blanks" "[x y]" 0 'echo "  x y  " > in; read v < in; echo "[$v]"'
+printf 'a\
+b
+' > "$TMP/cont.txt"
+check "read backslash continuation" "ab" 0 'read v < cont.txt; echo $v'
+printf '%s
+' 'a' > "$TMP/raw.txt"
+check "read -r keeps backslash" 'a' 0 'read -r v < raw.txt; echo $v'
+check "read without -r eats backslash" 'ab' 0 'read v < raw.txt; echo $v'
+check "read at EOF fails" "1" 0 ': > empty; read x < empty; echo $?'
+check "read in a pipeline does not touch the parent" "[]" 0 'echo x | read v; echo "[$v]"'
+check "wait for background job" $'start\ndone' 0 'sleep 0.1 & echo start; wait; echo done'
 check "shift" "b c 2" 0 'set -- a b c; shift; echo $1 $2 $#'
 check "shift by n" "c" 0 'set -- a b c; shift 2; echo $1'
 check_err "shift out of range" "out of range" 1 'set -- a; shift 2'

@@ -110,7 +110,11 @@ static int run_interactive(Shell *sh) {
         char *prompt = build_prompt(sh);
         char *line = lineedit_read(sh, prompt);
         xfree(prompt);
-        if (!line) break;
+        sh->cmd_seq++;
+        if (!line) {
+            if (jobs_warn_before_exit(sh)) continue;
+            break;
+        }
         Str src;
         str_init(&src);
         str_puts(&src, line);
@@ -126,6 +130,7 @@ static int run_interactive(Shell *sh) {
         if (src.len > 0) exec_string(sh, src.data);
         str_free(&src);
     }
+    jobs_hangup(sh);
     return sh->exiting ? sh->exit_code : sh->last_status;
 }
 

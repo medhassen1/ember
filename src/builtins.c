@@ -197,6 +197,7 @@ static int bi_exit(Shell *sh, int argc, char **argv) {
             code = (int)(v & 0xff);
         }
     }
+    if (jobs_warn_before_exit(sh)) return 1;
     sh->exiting = 1;
     sh->exit_code = code;
     return code;

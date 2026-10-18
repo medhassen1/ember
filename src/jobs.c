@@ -305,3 +305,38 @@ void jobs_notify(Shell *sh, FILE *out) {
     }
     jobs_prune(sh);
 }
+
+/* ---- leaving the shell ----------------------------------------------------- */
+
+size_t jobs_count_stopped(Shell *sh) {
+    size_t n = 0;
+    for (size_t i = 0; i < sh->jobs.len; i++) {
+        if (sh->jobs.items[i]->state == JOB_STOPPED) n++;
+    }
+    return n;
+}
+
+int jobs_warn_before_exit(Shell *sh) {
+    if (!sh->interactive || jobs_count_stopped(sh) == 0) return 0;
+    if (sh->warn_seq == sh->cmd_seq - 1) return 0;
+    sh->warn_seq = sh->cmd_seq;
+    fputs("There are stopped jobs.\n", stderr);
+    return 1;
+}
+
+void jobs_hangup(Shell *sh) {
+    for (size_t i = 0; i < sh->jobs.len; i++) {
+        Job *j = sh->jobs.items[i];
+        if (j->state == JOB_DONE) continue;
+        if (sh->jc && j->pgid > 0) {
+            kill(-j->pgid, SIGHUP);
+            if (j->state == JOB_STOPPED) kill(-j->pgid, SIGCONT);
+        } else {
+            for (size_t k = 0; k < j->npids; k++) {
+                if (j->finished[k]) continue;
+                kill(j->pids[k], SIGHUP);
+                if (j->state == JOB_STOPPED) kill(j->pids[k], SIGCONT);
+            }
+        }
+    }
+}

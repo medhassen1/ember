@@ -66,6 +66,15 @@ void jobs_prune(Shell *sh);
 /* Resume a stopped job with SIGCONT. */
 void jobs_resume(Shell *sh, Job *job);
 
+/* Number of stopped jobs. */
+size_t jobs_count_stopped(Shell *sh);
+/* True (and a warning is printed) the first time the user tries to leave an
+ * interactive shell that still has stopped jobs; leaving again right away is
+ * allowed. Call once per attempt, after bumping sh->cmd_seq. */
+int jobs_warn_before_exit(Shell *sh);
+/* Send SIGHUP (and SIGCONT, so stopped jobs see it) to every live job. */
+void jobs_hangup(Shell *sh);
+
 /* Print "[1]+  Done   cmd" lines for jobs that changed since the last call. */
 void jobs_notify(Shell *sh, FILE *out);
 /* One line of `jobs` output. */

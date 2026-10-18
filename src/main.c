@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -23,14 +25,46 @@ static void on_sigint(int sig) {
     (void)sig; /* only here so the shell survives Ctrl-C while a child runs */
 }
 
+static void on_sigwinch(int sig) {
+    (void)sig;
+    lineedit_winch = 1;
+}
+
 static void install_interactive_signals(void) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
-    sa.sa_handler = on_sigint;
     sigemptyset(&sa.sa_mask);
+    sa.sa_handler = on_sigint;
     sigaction(SIGINT, &sa, NULL);
-    signal(SIGTSTP, SIG_IGN); /* real job control arrives on day 2 */
+    sa.sa_handler = on_sigwinch;
+    sigaction(SIGWINCH, &sa, NULL);
     signal(SIGQUIT, SIG_IGN);
+    signal(SIGTSTP, SIG_IGN);
+    signal(SIGTTIN, SIG_IGN);
+    signal(SIGTTOU, SIG_IGN);
+}
+
+/* Take charge of the terminal: become a process group leader and own the
+ * foreground. Leaves job control off when there is no controlling terminal. */
+static void init_job_control(Shell *sh) {
+    int fd = open("/dev/tty", O_RDWR | O_CLOEXEC);
+    if (fd < 0) return;
+    int tty = fcntl(fd, F_DUPFD_CLOEXEC, 10);
+    close(fd);
+    if (tty < 0) return;
+    while (tcgetpgrp(tty) != getpgrp()) kill(-getpgrp(), SIGTTIN);
+    install_interactive_signals();
+    if (setpgid(0, 0) < 0 && errno != EPERM) {
+        close(tty);
+        return;
+    }
+    sh->shell_pgid = getpid();
+    if (tcsetpgrp(tty, sh->shell_pgid) < 0 || tcgetattr(tty, &sh->shell_tmodes) < 0) {
+        close(tty);
+        return;
+    }
+    sh->tty = tty;
+    sh->jc = 1;
 }
 
 /* "ember:~/src$ " or "ember[1]:/tmp# " after a failing command. */
@@ -69,6 +103,7 @@ static void load_rc(Shell *sh) {
 
 static int run_interactive(Shell *sh) {
     install_interactive_signals();
+    init_job_control(sh);
     load_rc(sh);
     while (!sh->exiting) {
         exec_reap_background(sh);

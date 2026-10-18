@@ -165,3 +165,71 @@ TEST(parser_does_not_leak) {
     g_err = NULL;
     CHECK_INT(xalloc_live(), before);
 }
+
+TEST(parser_subshell_holds_a_nested_list) {
+    List l;
+    CHECK(parse("(echo a; echo b) | cat", &l));
+    CHECK_INT(l.n, 1);
+    Pipeline *pl = l.items[0].pipeline;
+    CHECK_INT(pl->n, 2);
+    CHECK_INT(pl->cmds[0]->kind, C_SUBSHELL);
+    CHECK_INT(pl->cmds[0]->body->n, 2);
+    CHECK_INT(pl->cmds[1]->kind, C_SIMPLE);
+    list_free(&l);
+}
+
+TEST(parser_group_with_redirection_and_newlines) {
+    List l;
+    CHECK(parse("{ echo a\n echo b\n} > out", &l));
+    CHECK_INT(l.n, 1);
+    Command *c = l.items[0].pipeline->cmds[0];
+    CHECK_INT(c->kind, C_GROUP);
+    CHECK_INT(c->body->n, 2);
+    CHECK_INT(c->nredirs, 1);
+    list_free(&l);
+}
+
+TEST(parser_nested_compounds) {
+    List l;
+    CHECK(parse("( { (echo x) ; } )", &l));
+    Command *c = l.items[0].pipeline->cmds[0];
+    CHECK_INT(c->kind, C_SUBSHELL);
+    CHECK_INT(c->body->items[0].pipeline->cmds[0]->kind, C_GROUP);
+    list_free(&l);
+}
+
+TEST(parser_rejects_malformed_compounds) {
+    List l;
+    CHECK(!parse("( )", &l));
+    CHECK(!parse("{ }", &l));
+    CHECK(!parse("(echo a", &l));
+    CHECK(!parse("{ echo a", &l));
+    CHECK(!parse("echo a )", &l));
+    CHECK(!parse("}", &l));
+    CHECK(!parse("{ echo a }", &l));
+    list_free(&l);
+}
+
+TEST(parser_next_yields_one_line_at_a_time) {
+    TokenList t;
+    tokens_init(&t);
+    xfree(tokenize("a; b\nc && d\n\n(e\nf)\n", &t));
+    Parser p;
+    parser_init(&p, &t);
+    List l;
+    int eof = 0;
+    list_init(&l);
+    CHECK(parser_next(&p, &l, &eof) == NULL);
+    CHECK_INT(l.n, 2);
+    list_free(&l);
+    CHECK(parser_next(&p, &l, &eof) == NULL);
+    CHECK_INT(l.n, 2);
+    list_free(&l);
+    CHECK(parser_next(&p, &l, &eof) == NULL);
+    CHECK_INT(l.n, 1);
+    CHECK_INT(l.items[0].pipeline->cmds[0]->kind, C_SUBSHELL);
+    list_free(&l);
+    CHECK(parser_next(&p, &l, &eof) == NULL);
+    CHECK(eof);
+    tokens_free(&t);
+}

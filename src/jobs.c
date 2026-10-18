@@ -97,12 +97,12 @@ Job *jobs_find_id(Shell *sh, int id) {
 
 /* The most recently used job, optionally skipping `skip`. Stopped jobs are
  * preferred over running ones, as in bash. */
-static Job *most_recent(Shell *sh, const Job *skip) {
+static Job *most_recent_ex(Shell *sh, const Job *skip, int include_done) {
     Job *best = NULL;
     for (int pass = 0; pass < 2 && !best; pass++) {
         for (size_t i = 0; i < sh->jobs.len; i++) {
             Job *j = sh->jobs.items[i];
-            if (j == skip || j->state == JOB_DONE) continue;
+            if (j == skip || (j->state == JOB_DONE && !include_done)) continue;
             if (pass == 0 && j->state != JOB_STOPPED) continue;
             if (!best || j->seq > best->seq) best = j;
         }
@@ -111,11 +111,11 @@ static Job *most_recent(Shell *sh, const Job *skip) {
 }
 
 Job *jobs_current(Shell *sh) {
-    return most_recent(sh, NULL);
+    return most_recent_ex(sh, NULL, 0);
 }
 
 Job *jobs_previous(Shell *sh) {
-    return most_recent(sh, jobs_current(sh));
+    return most_recent_ex(sh, jobs_current(sh), 0);
 }
 
 Job *jobs_resolve(Shell *sh, const char *spec) {
@@ -162,9 +162,12 @@ void jobs_note_status(Shell *sh, pid_t pid, int wstatus) {
     size_t k = 0;
     while (j->pids[k] != pid) k++;
     if (WIFSTOPPED(wstatus)) {
-        j->state = JOB_STOPPED;
-        j->notified = 0;
-        j->seq = ++sh->jobs.seq;
+        /* Every process of a stopped pipeline reports; announce the job once. */
+        if (j->state != JOB_STOPPED) {
+            j->state = JOB_STOPPED;
+            j->notified = 0;
+            j->seq = ++sh->jobs.seq;
+        }
     } else if (WIFCONTINUED(wstatus)) {
         if (j->state == JOB_STOPPED) j->state = JOB_RUNNING;
         j->notified = 1;
@@ -271,7 +274,9 @@ const char *job_state_label(const Job *job) {
 }
 
 void jobs_print_one(Shell *sh, const Job *job, FILE *out, int with_pids) {
-    const Job *cur = jobs_current(sh), *prev = jobs_previous(sh);
+    /* Finished jobs are still shown with their +/- marker for one last report. */
+    const Job *cur = most_recent_ex(sh, NULL, 1);
+    const Job *prev = most_recent_ex(sh, cur, 1);
     char mark = job == cur ? '+' : job == prev ? '-' : ' ';
     const char *amp = job->state == JOB_RUNNING ? " &" : "";
     if (with_pids) {

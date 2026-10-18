@@ -224,6 +224,52 @@ stdin_case() {
 stdin_case "script from stdin" 'echo from stdin' 'from stdin' 0
 stdin_case "stdin exit status" $'echo x\nexit 4' 'x' 4
 
+# ---- subshells and brace groups ------------------------------------------------
+check "subshell output" "sub" 0 '(echo sub)'
+check "subshell isolates variables" "1" 0 'x=1; (x=2); echo $x'
+check "subshell isolates cd" "$TMP" 0 'cd /; (cd /tmp); cd "'"$TMP"'"; pwd'
+check "subshell exit status" "rc=3" 0 '(exit 3); echo rc=$?'
+check "subshell exit does not end the parent" "after" 0 '(exit 1); echo after'
+check "subshell in a pipeline" "A" 0 '(echo a) | tr a-z A-Z'
+check "subshell with several commands" $'1\n2' 0 '(echo 1; echo 2)'
+check "nested subshells" "deep" 0 '( ( (echo deep) ) )'
+check "subshell redirection" "in-file" 0 '(echo in-file) > f; cat f'
+check "subshell reads redirected input" "hello" 0 'echo hello > in; (cat) < in'
+check "group runs in the shell" "2" 0 'x=1; { x=2; }; echo $x'
+check "group output goes through a pipe" "X" 0 '{ echo x; } | tr a-z A-Z'
+check "group redirection covers all commands" $'a\nb' 0 '{ echo a; echo b; } > g; cat g'
+check "group spans lines" $'p\nq' 0 $'{\n echo p\n echo q\n}'
+check "group status is the last command" "rc=1" 0 '{ true; false; }; echo rc=$?'
+check "group needs a closing semicolon" "" 2 '{ echo a }'
+check "empty subshell is an error" "" 2 '( )'
+check "unmatched paren is an error" "" 2 'echo a )'
+check "subshell and-or chains" $'ok\nno' 0 '(true) && echo ok; (false) || echo no'
+check "subshell inherits exported variables" "7" 0 'export Z=7; (sh -c "echo \$Z")'
+check "background subshell" "bg-done" 0 '(sleep 0.1; echo bg-done) & wait'
+
+# ---- jobs without a terminal -------------------------------------------------------
+check "background job and wait" "x" 0 'sleep 0.1 & wait; echo x'
+check "wait returns the job status" "7" 0 'sh -c "exit 7" & wait $!; echo $?'
+check "wait for an unknown pid" "127" 0 'wait 999999 2>/dev/null; echo $?'
+check "dollar-bang is the last background pid" "ok" 0 'sleep 0.1 & p=$!; [ -n "$p" ] && echo ok; wait'
+check "jobs lists running jobs" "[1]+  Running                 sleep 5 &" 0 'sleep 5 & jobs; kill %1'
+check "kill by job spec" "143" 0 'sleep 5 & kill %1; wait %1; echo $?'
+check "kill by pid" "143" 0 'sleep 5 & kill $!; wait $!; echo $?'
+check "kill -s names a signal" "137" 0 'sleep 5 & kill -s KILL $!; wait $!; echo $?'
+check "kill -9 numeric form" "137" 0 'sleep 5 & kill -9 $!; wait $!; echo $?'
+check "kill -l converts a number" "KILL" 0 'kill -l 9'
+check "kill -l converts a name" "15" 0 'kill -l TERM'
+check "kill a missing process fails" "1" 0 'kill 999999 2>/dev/null; echo $?'
+check_err "kill without arguments shows usage" "usage: kill" 2 'kill'
+check_err "fg needs job control" "no job control" 1 'fg'
+check_err "bg needs job control" "no job control" 1 'bg'
+check "disown removes a job" "" 0 'sleep 0.1 & disown; jobs; wait'
+check "background pipeline is one job" "1" 0 'sleep 0.2 | cat & jobs | wc -l; wait'
+check "background stdin is /dev/null" "" 0 'cat & wait'
+check "wait with no jobs succeeds" "0" 0 'wait; echo $?'
+check "wait for two jobs reports the last" "3" 0 'sh -c "exit 2" & sh -c "exit 3" & wait %1 %2; echo $?'
+check "job spec by command prefix" "0" 0 'sleep 5 & kill %sleep; wait; echo $?'
+
 # ---- examples: every examples/*.sh must print exactly its .out file ------------
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 for script in "$ROOT"/examples/*.sh; do

@@ -203,3 +203,94 @@ int jobs_wait(Shell *sh, Job *job) {
     }
     return job->state == JOB_DONE ? job->exit_status : 128 + SIGTSTP;
 }
+
+/* ---- terminal handoff ----------------------------------------------------- */
+
+int jobs_run_fg(Shell *sh, Job *job) {
+    int jc = sh->jc;
+    if (jc) {
+        if (job->has_tmodes) tcsetattr(sh->tty, TCSADRAIN, &job->tmodes);
+        tcsetpgrp(sh->tty, job->pgid);
+    }
+    int status = jobs_wait(sh, job);
+    if (jc) {
+        tcsetpgrp(sh->tty, sh->shell_pgid);
+        if (job->state == JOB_STOPPED) {
+            tcgetattr(sh->tty, &job->tmodes);
+            job->has_tmodes = 1;
+        }
+        tcsetattr(sh->tty, TCSADRAIN, &sh->shell_tmodes);
+    }
+    if (job->state == JOB_STOPPED) {
+        job->notified = 1;
+        job->seq = ++sh->jobs.seq;
+        if (sh->interactive) {
+            fputc('\n', stderr);
+            jobs_print_one(sh, job, stderr, 0);
+        }
+        return 128 + SIGTSTP;
+    }
+    status = job->exit_status;
+    if (jc && status == 128 + SIGINT) fputc('\n', stderr);
+    jobs_remove(sh, job);
+    return status;
+}
+
+void jobs_resume(Shell *sh, Job *job) {
+    if (sh->jc && job->pgid > 0) {
+        kill(-job->pgid, SIGCONT);
+    } else {
+        for (size_t k = 0; k < job->npids; k++) {
+            if (!job->finished[k]) kill(job->pids[k], SIGCONT);
+        }
+    }
+    job->state = JOB_RUNNING;
+    job->notified = 1;
+    job->seq = ++sh->jobs.seq;
+}
+
+/* ---- reporting -------------------------------------------------------------- */
+
+const char *job_state_label(const Job *job) {
+    static char buf[32];
+    switch (job->state) {
+    case JOB_RUNNING: return "Running";
+    case JOB_STOPPED: return "Stopped";
+    case JOB_DONE:
+        if (job->exit_status == 0) return "Done";
+        snprintf(buf, sizeof buf, "Exit %d", job->exit_status);
+        return buf;
+    }
+    return "?";
+}
+
+void jobs_print_one(Shell *sh, const Job *job, FILE *out, int with_pids) {
+    const Job *cur = jobs_current(sh), *prev = jobs_previous(sh);
+    char mark = job == cur ? '+' : job == prev ? '-' : ' ';
+    const char *amp = job->state == JOB_RUNNING ? " &" : "";
+    if (with_pids) {
+        fprintf(out, "[%d]%c %ld %-22s%s%s\n", job->id, mark, (long)job->pgid, job_state_label(job), job->cmd, amp);
+    } else {
+        fprintf(out, "[%d]%c  %-24s%s%s\n", job->id, mark, job_state_label(job), job->cmd, amp);
+    }
+}
+
+void jobs_prune(Shell *sh) {
+    for (size_t i = 0; i < sh->jobs.len;) {
+        Job *j = sh->jobs.items[i];
+        if (j->state == JOB_DONE && j->notified) jobs_remove(sh, j);
+        else i++;
+    }
+}
+
+void jobs_notify(Shell *sh, FILE *out) {
+    jobs_poll(sh);
+    if (!out) return;
+    for (size_t i = 0; i < sh->jobs.len; i++) {
+        Job *j = sh->jobs.items[i];
+        if (j->notified || j->state == JOB_RUNNING) continue;
+        jobs_print_one(sh, j, out, 0);
+        j->notified = 1;
+    }
+    jobs_prune(sh);
+}

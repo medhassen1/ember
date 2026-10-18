@@ -100,6 +100,16 @@ s.command("kill -9 %1")
 s.settle(0.3)
 s.command("true")
 
+# --- foreground jobs killed by a signal are described ------------------------------------
+out = s.command("sh -c 'kill -9 $$'")
+R.check("fatal signal is announced", "Killed" in out, out)
+out = s.command("echo $?")
+R.check("killed job status is 137", "137" in out.split("\n"), out)
+out = s.command("sh -c 'kill -15 $$'")
+R.check("terminated is announced", "Terminated" in out, out)
+out = s.command("yes | head -1")
+R.check("sigpipe stays quiet", "Broken pipe" not in out and "Terminated" not in out, out)
+
 # --- builtins report errors -----------------------------------------------------------------
 out = s.command("fg %9")
 R.check("fg of a missing job fails", "no such job" in out, out)

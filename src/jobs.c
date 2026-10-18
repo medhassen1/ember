@@ -236,6 +236,12 @@ int jobs_run_fg(Shell *sh, Job *job) {
     }
     status = job->exit_status;
     if (jc && status == 128 + SIGINT) fputc('\n', stderr);
+    /* Like other shells, say what killed a foreground job (Ctrl-C and a
+     * closed pipe are ordinary and stay quiet). */
+    if (sh->interactive && job->termsig && job->termsig != SIGINT && job->termsig != SIGPIPE) {
+        const char *text = strsignal(job->termsig);
+        fprintf(stderr, "%s\n", text ? text : "Killed");
+    }
     jobs_remove(sh, job);
     return status;
 }

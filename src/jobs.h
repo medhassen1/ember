@@ -34,6 +34,9 @@ typedef struct {
     unsigned seq;
 } JobTable;
 
+/* Shell-style status for a waitpid result: exit code, or 128 + signal. */
+int wait_status_to_code(int wstatus);
+
 void jobs_init(JobTable *t);
 void jobs_free(JobTable *t);
 /* Drop all bookkeeping without waiting; for freshly forked children. */
@@ -57,6 +60,8 @@ int jobs_wait(Shell *sh, Job *job);
 /* Give the job the terminal (when job control is on), wait, take it back.
  * Removes finished jobs; reports stopped ones. Returns the status. */
 int jobs_run_fg(Shell *sh, Job *job);
+/* Drop finished jobs the user has already been told about. */
+void jobs_prune(Shell *sh);
 /* Resume a stopped job with SIGCONT. */
 void jobs_resume(Shell *sh, Job *job);
 

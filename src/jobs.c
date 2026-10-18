@@ -137,3 +137,69 @@ Job *jobs_resolve(Shell *sh, const char *spec) {
     }
     return match;
 }
+
+/* ---- status tracking ---------------------------------------------------- */
+
+int wait_status_to_code(int wstatus) {
+    if (WIFEXITED(wstatus)) return WEXITSTATUS(wstatus);
+    if (WIFSIGNALED(wstatus)) return 128 + WTERMSIG(wstatus);
+    if (WIFSTOPPED(wstatus)) return 128 + WSTOPSIG(wstatus);
+    return 1;
+}
+
+static void settle(Job *j) {
+    for (size_t k = 0; k < j->npids; k++) {
+        if (!j->finished[k]) return;
+    }
+    j->state = JOB_DONE;
+    j->exit_status = j->npids ? j->status[j->npids - 1] : 0;
+    j->notified = 0;
+}
+
+void jobs_note_status(Shell *sh, pid_t pid, int wstatus) {
+    Job *j = jobs_find_pid(sh, pid);
+    if (!j) return;
+    size_t k = 0;
+    while (j->pids[k] != pid) k++;
+    if (WIFSTOPPED(wstatus)) {
+        j->state = JOB_STOPPED;
+        j->notified = 0;
+        j->seq = ++sh->jobs.seq;
+    } else if (WIFCONTINUED(wstatus)) {
+        if (j->state == JOB_STOPPED) j->state = JOB_RUNNING;
+        j->notified = 1;
+    } else {
+        j->finished[k] = 1;
+        j->status[k] = wait_status_to_code(wstatus);
+        settle(j);
+    }
+}
+
+void jobs_poll(Shell *sh) {
+    int st;
+    pid_t pid;
+    while ((pid = waitpid(-1, &st, WNOHANG | WUNTRACED | WCONTINUED)) > 0) {
+        jobs_note_status(sh, pid, st);
+    }
+}
+
+int jobs_wait(Shell *sh, Job *job) {
+    while (job->state == JOB_RUNNING) {
+        int st;
+        pid_t pid = waitpid(-1, &st, WUNTRACED);
+        if (pid < 0) {
+            if (errno == EINTR) continue;
+            /* Nothing left to wait for: the children were reaped elsewhere. */
+            for (size_t k = 0; k < job->npids; k++) {
+                if (!job->finished[k]) {
+                    job->finished[k] = 1;
+                    job->status[k] = 1;
+                }
+            }
+            settle(job);
+            break;
+        }
+        jobs_note_status(sh, pid, st);
+    }
+    return job->state == JOB_DONE ? job->exit_status : 128 + SIGTSTP;
+}

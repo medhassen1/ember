@@ -1,14 +1,27 @@
 #include "ast.h"
 
-Command *command_new(void) {
+Command *command_new_kind(CmdKind kind) {
     Command *c = xcalloc(1, sizeof *c);
+    c->kind = kind;
+    c->refs = 1;
     vec_init(&c->assigns);
     vec_init(&c->words);
     return c;
 }
 
+Command *command_new(void) {
+    return command_new_kind(C_SIMPLE);
+}
+
+Command *command_ref(Command *c) {
+    c->refs++;
+    return c;
+}
+
 void command_free(Command *c) {
     if (!c) return;
+    if (--c->refs > 0) return;
+    list_delete(c->body);
     vec_free_all(&c->assigns);
     vec_free_all(&c->words);
     for (size_t i = 0; i < c->nredirs; i++) xfree(c->redirs[i].target);
@@ -62,4 +75,16 @@ void list_add(List *l, Pipeline *p, ListOp op) {
     l->items[l->n].pipeline = p;
     l->items[l->n].op = op;
     l->n++;
+}
+
+List *list_new(void) {
+    List *l = xmalloc(sizeof *l);
+    list_init(l);
+    return l;
+}
+
+void list_delete(List *l) {
+    if (!l) return;
+    list_free(l);
+    xfree(l);
 }

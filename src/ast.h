@@ -19,13 +19,25 @@ typedef struct {
     char *target;    /* raw word, expanded at run time */
 } Redir;
 
-typedef struct {
+typedef struct List List;
+typedef struct Command Command;
+
+typedef enum {
+    C_SIMPLE,   /* words, assignments, redirections */
+    C_SUBSHELL, /* ( list ) */
+    C_GROUP     /* { list; } */
+} CmdKind;
+
+struct Command {
+    CmdKind kind;
+    int refs;        /* reference count; functions keep their bodies alive */
     Vec assigns;     /* raw "NAME=value" words that precede the command */
     Vec words;       /* raw words: argv before expansion */
     Redir *redirs;
     size_t nredirs;
     size_t credirs;
-} Command;
+    List *body;      /* subshell / group contents */
+};
 
 typedef struct {
     Command **cmds;
@@ -46,13 +58,15 @@ typedef struct {
     ListOp op;
 } ListItem;
 
-typedef struct {
+struct List {
     ListItem *items;
     size_t n;
     size_t cap;
-} List;
+};
 
 Command *command_new(void);
+Command *command_new_kind(CmdKind kind);
+Command *command_ref(Command *c);
 void command_free(Command *c);
 void command_add_redir(Command *c, int fd, RedirKind kind, char *target);
 Pipeline *pipeline_new(void);
@@ -61,5 +75,7 @@ void pipeline_add(Pipeline *p, Command *c);
 void list_init(List *l);
 void list_free(List *l);
 void list_add(List *l, Pipeline *p, ListOp op);
+List *list_new(void);
+void list_delete(List *l); /* list_free + free the struct itself */
 
 #endif

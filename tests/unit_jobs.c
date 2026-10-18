@@ -66,3 +66,68 @@ TEST(jobs_resolve_understands_every_spec_form) {
     CHECK(jobs_resolve(&sh, "12") == NULL);
     shell_free(&sh);
 }
+
+TEST(jobs_exit_status_marks_a_job_done) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 1, "true");
+    CHECK_INT(j->state, JOB_RUNNING);
+    jobs_note_status(&sh, 100, WS_EXIT(5));
+    CHECK_INT(j->state, JOB_DONE);
+    CHECK_INT(j->exit_status, 5);
+    CHECK_INT(j->termsig, 0);
+    CHECK_STR(job_state_label(j), "Exit 5");
+    shell_free(&sh);
+}
+
+TEST(jobs_zero_exit_is_labelled_done) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 1, "true");
+    jobs_note_status(&sh, 100, WS_EXIT(0));
+    CHECK_STR(job_state_label(j), "Done");
+    shell_free(&sh);
+}
+
+TEST(jobs_pipeline_finishes_only_when_every_process_has) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 3, "a | b | c");
+    jobs_note_status(&sh, 100, WS_EXIT(1));
+    jobs_note_status(&sh, 102, WS_EXIT(0));
+    CHECK_INT(j->state, JOB_RUNNING);
+    jobs_note_status(&sh, 101, WS_EXIT(9));
+    CHECK_INT(j->state, JOB_DONE);
+    CHECK_INT(j->exit_status, 0); /* the last stage decides */
+    shell_free(&sh);
+}
+
+TEST(jobs_killed_process_records_the_signal) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 1, "sleep 9");
+    jobs_note_status(&sh, 100, WS_SIGNALED(SIGTERM));
+    CHECK_INT(j->state, JOB_DONE);
+    CHECK_INT(j->exit_status, 128 + SIGTERM);
+    CHECK_INT(j->termsig, SIGTERM);
+    CHECK_STR(job_state_label(j), "Terminated");
+    shell_free(&sh);
+}
+
+TEST(jobs_sigpipe_death_still_reads_as_an_exit_status) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 1, "yes");
+    jobs_note_status(&sh, 100, WS_SIGNALED(SIGPIPE));
+    CHECK_STR(job_state_label(j), "Exit 141");
+    shell_free(&sh);
+}
+
+TEST(jobs_unknown_pids_are_ignored) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 1, "x");
+    jobs_note_status(&sh, 4242, WS_EXIT(1));
+    CHECK_INT(j->state, JOB_RUNNING);
+    shell_free(&sh);
+}

@@ -20,6 +20,7 @@ typedef struct {
     size_t npids;
     JobState state;
     int exit_status;     /* status of the last process; valid when DONE */
+    int termsig;         /* signal that killed the last process, or 0 */
     char *cmd;           /* text shown by `jobs` */
     int notified;        /* the user has been told about the latest change */
     unsigned seq;        /* recency: larger means more recently used */

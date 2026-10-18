@@ -171,6 +171,7 @@ void jobs_note_status(Shell *sh, pid_t pid, int wstatus) {
     } else {
         j->finished[k] = 1;
         j->status[k] = wait_status_to_code(wstatus);
+        if (k + 1 == j->npids) j->termsig = WIFSIGNALED(wstatus) ? WTERMSIG(wstatus) : 0;
         settle(j);
     }
 }
@@ -257,6 +258,11 @@ const char *job_state_label(const Job *job) {
     case JOB_RUNNING: return "Running";
     case JOB_STOPPED: return "Stopped";
     case JOB_DONE:
+        if (job->termsig && job->termsig != SIGPIPE) {
+            const char *text = strsignal(job->termsig);
+            snprintf(buf, sizeof buf, "%s", text ? text : "Killed");
+            return buf;
+        }
         if (job->exit_status == 0) return "Done";
         snprintf(buf, sizeof buf, "Exit %d", job->exit_status);
         return buf;

@@ -196,12 +196,13 @@ static void command_text(const Command *c, Str *out) {
         str_puts(out, c->kind == C_SUBSHELL ? " )" : "; }");
         return;
     }
-    for (size_t i = 0; i < c->assigns.len; i++) {
-        if (out->len) str_putc(out, ' ');
+    int first = 1;
+    for (size_t i = 0; i < c->assigns.len; i++, first = 0) {
+        if (!first) str_putc(out, ' ');
         str_puts(out, c->assigns.items[i]);
     }
-    for (size_t i = 0; i < c->words.len; i++) {
-        if (out->len) str_putc(out, ' ');
+    for (size_t i = 0; i < c->words.len; i++, first = 0) {
+        if (!first) str_putc(out, ' ');
         str_puts(out, c->words.items[i]);
     }
 }
@@ -329,7 +330,8 @@ static int run_command(Shell *sh, const Command *cmd, int in_child);
 static void child_init(Shell *sh) {
     static const int sigs[] = {SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGPIPE};
     for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) signal(sigs[i], SIG_DFL);
-    jobs_forget(sh);
+    /* The inherited job table stays visible (`jobs | wc -l` works); the child
+     * can only ever wait for its own children, so it cannot disturb the parent. */
     sh->in_subshell = 1;
     sh->interactive = 0;
     sh->jc = 0;

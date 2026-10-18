@@ -54,7 +54,7 @@ static size_t terminal_width(void) {
 static size_t g_cursor_row;
 
 static void redraw(const char *prompt, const LineBuf *b) {
-    Layout l = layout_compute(strlen(prompt), b->text.data, b->text.len, b->cursor, terminal_width());
+    Layout l = layout_compute(prompt_columns(prompt), b->text.data, b->text.len, b->cursor, terminal_width());
     Str out;
     str_init(&out);
     if (g_cursor_row > 0) str_printf(&out, "\x1b[%zuA", g_cursor_row);
@@ -69,7 +69,7 @@ static void redraw(const char *prompt, const LineBuf *b) {
     if (l.cursor_col > 0) str_printf(&out, "\x1b[%zuC", l.cursor_col);
     ssize_t ignored = write(STDOUT_FILENO, out.data, out.len);
     (void)ignored;
-    g_cursor_row = l.cursor_row;
+    g_cursor_row = l.cursor_row + prompt_extra_rows(prompt);
     str_free(&out);
 }
 

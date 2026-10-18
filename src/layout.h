@@ -16,6 +16,13 @@ typedef struct {
 /* Columns used by the first `n` bytes of UTF-8 text: one per code point. */
 size_t utf8_cols(const char *s, size_t n);
 
+/* Visible columns of the last line of a prompt: escape sequences such as
+ * colour codes take no space and each UTF-8 code point takes one. */
+size_t prompt_columns(const char *prompt);
+
+/* Newlines inside a prompt; a multi-line prompt occupies that many extra rows. */
+size_t prompt_extra_rows(const char *prompt);
+
 /* `cursor` is a byte offset into `text` (length `len`). A width of 0 is
  * treated as 80. */
 Layout layout_compute(size_t prompt_cols, const char *text, size_t len, size_t cursor, size_t width);

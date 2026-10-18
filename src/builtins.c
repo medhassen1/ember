@@ -379,14 +379,6 @@ static int bi_read(Shell *sh, int argc, char **argv) {
     return got_newline ? 0 : 1;
 }
 
-static int bi_wait(Shell *sh, int argc, char **argv) {
-    (void)sh; (void)argc; (void)argv;
-    int st;
-    while (waitpid(-1, &st, 0) > 0) {
-    }
-    return 0;
-}
-
 static int bi_shift(Shell *sh, int argc, char **argv) {
     long n = 1;
     if (argc > 2) {
@@ -448,14 +440,19 @@ static const Builtin g_builtins[] = {
     {":", bi_colon, "do nothing, successfully"},
     {".", bi_source, "run a file in the current shell"},
     {"alias", bi_alias, "define or show aliases"},
+    {"bg", cmd_bg, "resume a stopped job in the background"},
     {"cd", bi_cd, "change directory"},
     {"echo", bi_echo, "print arguments"},
     {"env", bi_env, "print the exported environment"},
     {"exit", bi_exit, "leave the shell"},
     {"export", bi_export, "mark variables for export"},
+    {"disown", cmd_disown, "forget jobs"},
     {"false", bi_false, "fail"},
+    {"fg", cmd_fg, "bring a job to the foreground"},
     {"help", bi_help, "list builtins"},
     {"history", bi_history, "show command history"},
+    {"jobs", cmd_jobs, "list jobs"},
+    {"kill", cmd_kill, "send a signal to a process or job"},
     {"pwd", bi_pwd, "print the working directory"},
     {"shift", bi_shift, "drop positional parameters"},
     {"read", bi_read, "read a line into variables"},
@@ -465,7 +462,7 @@ static const Builtin g_builtins[] = {
     {"type", bi_type, "describe how a name would be run"},
     {"unalias", bi_unalias, "remove aliases"},
     {"unset", bi_unset, "remove variables"},
-    {"wait", bi_wait, "wait for background jobs"},
+    {"wait", cmd_wait, "wait for background jobs"},
 };
 
 const Builtin *builtin_table(size_t *count) {

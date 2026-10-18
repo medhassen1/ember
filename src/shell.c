@@ -155,6 +155,7 @@ void shell_init(Shell *sh, char **envp, const char *name) {
     vec_init(&sh->params);
     jobs_init(&sh->jobs);
     sh->tty = -1;
+    sh->warn_seq = (unsigned)-1;
     sh->name = xstrdup(name ? name : "ember");
     sh->pid = getpid();
     for (size_t i = 0; envp && envp[i]; i++) {

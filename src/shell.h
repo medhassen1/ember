@@ -40,6 +40,8 @@ struct Shell {
     struct termios shell_tmodes; /* terminal settings to restore after jobs */
     pid_t last_bg_pid;   /* $! */
     int in_subshell;     /* running inside a forked ( ... ) */
+    unsigned cmd_seq;    /* interactive commands entered so far */
+    unsigned warn_seq;   /* cmd_seq when we last warned about stopped jobs */
 };
 
 /* `envp` seeds exported variables; may be NULL. */

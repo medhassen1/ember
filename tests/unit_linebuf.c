@@ -158,3 +158,72 @@ TEST(linebuf_transposes_multibyte_characters) {
     CHECK_STR(b.text.data, "x\xc3\xa9");
     linebuf_free(&b);
 }
+
+TEST(linebuf_moves_by_words) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "one two  three");
+    linebuf_word_left(&b);
+    CHECK_INT(b.cursor, 9);
+    linebuf_word_left(&b);
+    CHECK_INT(b.cursor, 4);
+    linebuf_word_left(&b);
+    linebuf_word_left(&b);
+    CHECK_INT(b.cursor, 0);
+    linebuf_word_right(&b);
+    CHECK_INT(b.cursor, 3);
+    linebuf_word_right(&b);
+    CHECK_INT(b.cursor, 7);
+    linebuf_end(&b);
+    linebuf_word_right(&b);
+    CHECK_INT(b.cursor, 14);
+    linebuf_free(&b);
+}
+
+TEST(linebuf_kill_word_forward_removes_to_the_end_of_the_word) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "alpha beta gamma");
+    linebuf_home(&b);
+    linebuf_word_right(&b);
+    linebuf_kill_word_forward(&b);
+    CHECK_STR(b.text.data, "alpha gamma");
+    CHECK_INT(b.cursor, 5);
+    linebuf_free(&b);
+}
+
+TEST(linebuf_yank_reinserts_the_last_kill) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "keep this");
+    linebuf_kill_word(&b);
+    CHECK_STR(b.text.data, "keep ");
+    linebuf_home(&b);
+    linebuf_yank(&b);
+    CHECK_STR(b.text.data, "thiskeep ");
+    CHECK_INT(b.cursor, 4);
+    linebuf_free(&b);
+}
+
+TEST(linebuf_yank_with_nothing_killed_does_nothing) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "abc");
+    linebuf_yank(&b);
+    CHECK_STR(b.text.data, "abc");
+    linebuf_free(&b);
+}
+
+TEST(linebuf_kill_to_end_and_start_feed_the_yank_buffer) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "abcdef");
+    linebuf_left(&b);
+    linebuf_left(&b);
+    linebuf_kill_to_end(&b);
+    CHECK_STR(b.killed.data, "ef");
+    linebuf_kill_to_start(&b);
+    CHECK_STR(b.killed.data, "abcd");
+    CHECK_STR(b.text.data, "");
+    linebuf_free(&b);
+}

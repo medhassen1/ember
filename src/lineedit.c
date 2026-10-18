@@ -83,11 +83,17 @@ static void finish_line(const char *prompt, LineBuf *b, const char *suffix) {
     g_cursor_row = 0;
 }
 
-typedef enum { KEY_NONE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HOME, KEY_END, KEY_DELETE } Key;
+typedef enum {
+    KEY_NONE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HOME, KEY_END, KEY_DELETE,
+    KEY_WORD_LEFT, KEY_WORD_RIGHT, KEY_KILL_WORD_FWD
+} Key;
 
 /* Decode the tail of an escape sequence after ESC has been read. */
 static Key read_escape(void) {
     int c = read_byte();
+    if (c == 'b') return KEY_WORD_LEFT;
+    if (c == 'f') return KEY_WORD_RIGHT;
+    if (c == 'd') return KEY_KILL_WORD_FWD;
     if (c == 'O') {
         c = read_byte();
         return c == 'H' ? KEY_HOME : c == 'F' ? KEY_END : KEY_NONE;
@@ -106,6 +112,12 @@ static Key read_escape(void) {
     if (c >= '0' && c <= '9') {
         int d = c;
         c = read_byte();
+        if (c == ';') {
+            /* Modified arrows such as ESC [ 1 ; 5 C (Ctrl-Right). */
+            read_byte();
+            c = read_byte();
+            return c == 'D' ? KEY_WORD_LEFT : c == 'C' ? KEY_WORD_RIGHT : KEY_NONE;
+        }
         if (c != '~') return KEY_NONE;
         switch (d) {
         case '1': case '7': return KEY_HOME;
@@ -149,6 +161,9 @@ static void apply_key(Browse *br, LineBuf *b, Key k) {
     case KEY_HOME: linebuf_home(b); break;
     case KEY_END: linebuf_end(b); break;
     case KEY_DELETE: linebuf_delete(b); break;
+    case KEY_WORD_LEFT: linebuf_word_left(b); break;
+    case KEY_WORD_RIGHT: linebuf_word_right(b); break;
+    case KEY_KILL_WORD_FWD: linebuf_kill_word_forward(b); break;
     case KEY_NONE: break;
     }
 }
@@ -207,6 +222,7 @@ char *lineedit_read(Shell *sh, const char *prompt) {
         case 21: linebuf_kill_to_start(&b); break;
         case 23: linebuf_kill_word(&b); break;
         case 20: linebuf_transpose(&b); break;
+        case 25: linebuf_yank(&b); break; /* Ctrl-Y */
         case 16: history_step(&br, &b, -1); break;
         case 14: history_step(&br, &b, +1); break;
         case 12: /* Ctrl-L */

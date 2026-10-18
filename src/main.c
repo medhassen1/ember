@@ -71,7 +71,7 @@ static int run_interactive(Shell *sh) {
     install_interactive_signals();
     load_rc(sh);
     while (!sh->exiting) {
-        exec_reap_background();
+        exec_reap_background(sh);
         char *prompt = build_prompt(sh);
         char *line = lineedit_read(sh, prompt);
         xfree(prompt);

@@ -12,6 +12,7 @@
 
 #include "builtins.h"
 #include "expand.h"
+#include "jobs.h"
 #include "parser.h"
 #include "token.h"
 
@@ -184,12 +185,49 @@ static void apply_aliases(Shell *sh, Vec *words) {
     vec_free_all(&seen);
 }
 
+/* ---- job descriptions ---------------------------------------------------- */
+
+static void list_text(const List *l, Str *out);
+
+static void command_text(const Command *c, Str *out) {
+    if (c->kind != C_SIMPLE) {
+        str_puts(out, c->kind == C_SUBSHELL ? "( " : "{ ");
+        list_text(c->body, out);
+        str_puts(out, c->kind == C_SUBSHELL ? " )" : "; }");
+        return;
+    }
+    for (size_t i = 0; i < c->assigns.len; i++) {
+        if (out->len) str_putc(out, ' ');
+        str_puts(out, c->assigns.items[i]);
+    }
+    for (size_t i = 0; i < c->words.len; i++) {
+        if (out->len) str_putc(out, ' ');
+        str_puts(out, c->words.items[i]);
+    }
+}
+
+static void pipeline_text(const Pipeline *pl, Str *out) {
+    if (pl->negate) str_puts(out, "! ");
+    for (size_t i = 0; i < pl->n; i++) {
+        if (i) str_puts(out, " | ");
+        command_text(pl->cmds[i], out);
+    }
+}
+
+static void list_text(const List *l, Str *out) {
+    for (size_t i = 0; i < l->n; i++) {
+        pipeline_text(l->items[i].pipeline, out);
+        if (i + 1 < l->n || l->items[i].op == OP_BG) {
+            ListOp op = l->items[i].op;
+            str_puts(out, op == OP_AND ? " && " : op == OP_OR ? " || " : op == OP_BG ? " & " : "; ");
+        }
+    }
+}
+
 /* ---- running one command -------------------------------------------- */
 
 static int status_from_wait(int st) {
-    if (WIFEXITED(st)) return WEXITSTATUS(st);
-    if (WIFSIGNALED(st)) return 128 + WTERMSIG(st);
-    return 1;
+    return wait_status_to_code(st);
 }
 
 static int wait_for(pid_t pid) {
@@ -284,10 +322,82 @@ static int exec_with_assigns(Shell *sh, const Command *cmd, char **argv) {
     return exec_external(sh, argv);
 }
 
+static int run_command(Shell *sh, const Command *cmd, int in_child);
+
+/* ---- processes ------------------------------------------------------------- */
+
+static void child_init(Shell *sh) {
+    static const int sigs[] = {SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGPIPE};
+    for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; i++) signal(sigs[i], SIG_DFL);
+    jobs_forget(sh);
+    sh->in_subshell = 1;
+    sh->interactive = 0;
+    sh->jc = 0;
+}
+
+/* Fork one process of a job. `pgid` is 0 for the first process, which becomes
+ * the group leader when job control is on. Returns 0 in the child. */
+static pid_t fork_proc(Shell *sh, pid_t pgid) {
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "ember: fork: %s\n", strerror(errno));
+        return -1;
+    }
+    if (pid == 0) {
+        if (sh->jc) setpgid(0, pgid);
+        child_init(sh);
+        return 0;
+    }
+    if (sh->jc) setpgid(pid, pgid ? pgid : pid);
+    return pid;
+}
+
+static int child_code(const Shell *sh, int status) {
+    return sh->exiting ? sh->exit_code : status;
+}
+
+/* Wait for a lone foreground process, using the job table under job control
+ * so that Ctrl-Z can stop it. */
+static int wait_single(Shell *sh, pid_t pid, const char *text) {
+    if (!sh->jc) return wait_for(pid);
+    Job *job = jobs_add(sh, pid, &pid, 1, text);
+    return jobs_run_fg(sh, job);
+}
+
+static int run_subshell_body(Shell *sh, const Command *cmd) {
+    if (apply_redirs(sh, cmd, NULL) < 0) return 1;
+    int status = exec_list(sh, cmd->body);
+    return child_code(sh, status);
+}
+
+/* Fork and run `cmd` (an external program when `argv` is set, otherwise a
+ * subshell) in the foreground. */
+static int run_forked_fg(Shell *sh, const Command *cmd, char **argv) {
+    Str text;
+    str_init(&text);
+    command_text(cmd, &text);
+    pid_t pid = fork_proc(sh, 0);
+    if (pid < 0) {
+        str_free(&text);
+        return 1;
+    }
+    if (pid == 0) {
+        int code = 1;
+        if (!argv) code = run_subshell_body(sh, cmd);
+        else if (apply_redirs(sh, cmd, NULL) == 0) code = exec_with_assigns(sh, cmd, argv);
+        fflush(NULL);
+        _exit(child_code(sh, code));
+    }
+    int status = wait_single(sh, pid, text.data);
+    str_free(&text);
+    return status;
+}
+
 /* Run one simple command. When `in_child` the process is already a forked
  * child (pipeline stage or background job) and external programs are exec'd
  * directly instead of forking again. */
-static int run_command(Shell *sh, const Command *cmd, int in_child) {
+static int run_simple(Shell *sh, const Command *cmd, int in_child) {
     Vec raw, argv_v;
     vec_init(&raw);
     vec_init(&argv_v);
@@ -327,97 +437,123 @@ static int run_command(Shell *sh, const Command *cmd, int in_child) {
             status = exec_with_assigns(sh, cmd, argv);
         }
     } else {
-        fflush(NULL);
-        pid_t pid = fork();
-        if (pid < 0) {
-            fprintf(stderr, "ember: fork: %s\n", strerror(errno));
-            status = 1;
-        } else if (pid == 0) {
-            int code = 1;
-            if (apply_redirs(sh, cmd, NULL) == 0) {
-                code = exec_with_assigns(sh, cmd, argv);
-            }
-            fflush(NULL);
-            _exit(code);
-        } else {
-            status = wait_for(pid);
-        }
+        status = run_forked_fg(sh, cmd, argv);
     }
     xfree(argv);
     vec_free_all(&argv_v);
     return status;
 }
 
+
+/* Compound command run inside the current process (or an already-forked child). */
+static int run_group(Shell *sh, const Command *cmd, int in_child) {
+    RedirState st = {.n = 0};
+    if (apply_redirs(sh, cmd, in_child ? NULL : &st) < 0) {
+        if (!in_child) restore_redirs(&st);
+        return 1;
+    }
+    int status = exec_list(sh, cmd->body);
+    fflush(stdout);
+    if (!in_child) restore_redirs(&st);
+    return status;
+}
+
+static int run_command(Shell *sh, const Command *cmd, int in_child) {
+    switch (cmd->kind) {
+    case C_SUBSHELL:
+        return in_child ? run_subshell_body(sh, cmd) : run_forked_fg(sh, cmd, NULL);
+    case C_GROUP:
+        return run_group(sh, cmd, in_child);
+    case C_SIMPLE:
+        break;
+    }
+    return run_simple(sh, cmd, in_child);
+}
+
 /* ---- pipelines and lists ---------------------------------------------- */
 
-static int run_pipeline_fg(Shell *sh, const Pipeline *pl) {
-    int status;
-    if (pl->n == 1) {
-        status = run_command(sh, pl->cmds[0], 0);
-    } else {
-        pid_t *pids = xcalloc(pl->n, sizeof(pid_t));
-        int prev_read = -1;
-        fflush(NULL);
-        for (size_t i = 0; i < pl->n; i++) {
-            int fds[2] = {-1, -1};
-            if (i + 1 < pl->n && pipe(fds) < 0) {
-                fprintf(stderr, "ember: pipe: %s\n", strerror(errno));
-                break;
-            }
-            pid_t pid = fork();
-            if (pid < 0) {
-                fprintf(stderr, "ember: fork: %s\n", strerror(errno));
-                if (fds[0] >= 0) { close(fds[0]); close(fds[1]); }
-                break;
-            }
-            if (pid == 0) {
-                if (prev_read >= 0) { dup2(prev_read, 0); close(prev_read); }
-                if (fds[1] >= 0) { dup2(fds[1], 1); close(fds[1]); close(fds[0]); }
-                int code = run_command(sh, pl->cmds[i], 1);
-                fflush(NULL);
-                _exit(code);
-            }
-            pids[i] = pid;
-            if (prev_read >= 0) close(prev_read);
-            if (fds[1] >= 0) close(fds[1]);
-            prev_read = fds[0];
+/* Start every stage of `pl` as one job. Foreground jobs are waited for;
+ * background jobs are registered and reported. */
+static int launch_pipeline(Shell *sh, const Pipeline *pl, int background) {
+    size_t n = pl->n;
+    pid_t *pids = xcalloc(n, sizeof(pid_t));
+    pid_t pgid = 0;
+    int prev_read = -1;
+    size_t started = 0;
+    int null_stdin = background && !sh->interactive;
+    for (size_t i = 0; i < n; i++) {
+        int fds[2] = {-1, -1};
+        if (i + 1 < n && pipe(fds) < 0) {
+            fprintf(stderr, "ember: pipe: %s\n", strerror(errno));
+            break;
         }
+        pid_t pid = fork_proc(sh, pgid);
+        if (pid < 0) {
+            if (fds[0] >= 0) { close(fds[0]); close(fds[1]); }
+            break;
+        }
+        if (pid == 0) {
+            if (prev_read >= 0) {
+                dup2(prev_read, 0);
+                close(prev_read);
+            } else if (null_stdin) {
+                int null = open("/dev/null", O_RDONLY);
+                if (null >= 0) { dup2(null, 0); close(null); }
+            }
+            if (fds[1] >= 0) { dup2(fds[1], 1); close(fds[1]); close(fds[0]); }
+            int code = run_command(sh, pl->cmds[i], 1);
+            fflush(NULL);
+            _exit(child_code(sh, code));
+        }
+        if (pgid == 0) pgid = pid;
+        pids[started++] = pid;
         if (prev_read >= 0) close(prev_read);
-        status = 1;
-        for (size_t i = 0; i < pl->n; i++) {
-            if (pids[i] > 0) {
-                int s = wait_for(pids[i]);
-                if (i + 1 == pl->n) status = s;
-            }
-        }
-        xfree(pids);
+        if (fds[1] >= 0) close(fds[1]);
+        prev_read = fds[0];
     }
+    if (prev_read >= 0) close(prev_read);
+
+    int status = 1;
+    if (started == 0) {
+        xfree(pids);
+        return 1;
+    }
+    Str text;
+    str_init(&text);
+    pipeline_text(pl, &text);
+    int track = sh->jc || background;
+    if (track) {
+        Job *job = jobs_add(sh, sh->jc ? pgid : pids[0], pids, started, text.data);
+        if (background) {
+            sh->last_bg_pid = pids[started - 1];
+            if (sh->interactive) fprintf(stderr, "[%d] %ld\n", job->id, (long)job->pgid);
+            status = 0;
+        } else {
+            status = jobs_run_fg(sh, job);
+        }
+    } else {
+        for (size_t i = 0; i < started; i++) {
+            int s = wait_for(pids[i]);
+            if (i + 1 == started) status = s;
+        }
+    }
+    str_free(&text);
+    xfree(pids);
+    return status;
+}
+
+static int run_pipeline_fg(Shell *sh, const Pipeline *pl) {
+    int status = pl->n == 1 ? run_command(sh, pl->cmds[0], 0) : launch_pipeline(sh, pl, 0);
     if (pl->negate) status = status == 0 ? 1 : 0;
     return status;
 }
 
 static int run_pipeline_bg(Shell *sh, const Pipeline *pl) {
-    fflush(NULL);
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "ember: fork: %s\n", strerror(errno));
-        return 1;
-    }
-    if (pid == 0) {
-        int null = open("/dev/null", O_RDONLY);
-        if (null >= 0) { dup2(null, 0); close(null); }
-        int code = run_pipeline_fg(sh, pl);
-        fflush(NULL);
-        _exit(code);
-    }
-    if (sh->interactive) fprintf(stderr, "[%ld]\n", (long)pid);
-    return 0;
+    return launch_pipeline(sh, pl, 1);
 }
 
-void exec_reap_background(void) {
-    int st;
-    while (waitpid(-1, &st, WNOHANG) > 0) {
-    }
+void exec_reap_background(Shell *sh) {
+    jobs_notify(sh, sh->interactive ? stderr : NULL);
 }
 
 int exec_list(Shell *sh, const List *list) {

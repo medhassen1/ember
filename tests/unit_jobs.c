@@ -198,3 +198,59 @@ TEST(jobs_forget_empties_the_table) {
     CHECK_INT(add(&sh, 300, 1, "c")->id, 1);
     shell_free(&sh);
 }
+
+static char *render(void (*fn)(Shell *, FILE *), Shell *sh) {
+    FILE *f = tmpfile();
+    fn(sh, f);
+    long n = ftell(f);
+    rewind(f);
+    char *buf = xmalloc((size_t)n + 1);
+    size_t got = fread(buf, 1, (size_t)n, f);
+    buf[got] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static void notify_into(Shell *sh, FILE *f) {
+    jobs_notify(sh, f);
+}
+
+TEST(jobs_notify_reports_finished_and_stopped_jobs_once) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    add(&sh, 100, 1, "sleep 1");
+    add(&sh, 200, 1, "vim");
+    add(&sh, 300, 1, "sleep 9");
+    jobs_note_status(&sh, 100, WS_EXIT(0));
+    jobs_note_status(&sh, 200, WS_STOPPED(SIGTSTP));
+    char *first = render(notify_into, &sh);
+    CHECK(strstr(first, "Done") != NULL);
+    CHECK(strstr(first, "sleep 1") != NULL);
+    CHECK(strstr(first, "Stopped") != NULL);
+    CHECK(strstr(first, "vim") != NULL);
+    CHECK(strstr(first, "sleep 9") == NULL); /* running jobs stay quiet */
+    char *second = render(notify_into, &sh);
+    CHECK_STR(second, "");
+    CHECK_INT(sh.jobs.len, 2); /* the finished job was pruned */
+    xfree(first);
+    xfree(second);
+    shell_free(&sh);
+}
+
+TEST(jobs_print_one_formats_markers_and_state) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *a = add(&sh, 100, 1, "sleep 100");
+    Job *b = add(&sh, 200, 1, "sleep 200");
+    FILE *f = tmpfile();
+    jobs_print_one(&sh, a, f, 0);
+    jobs_print_one(&sh, b, f, 1);
+    rewind(f);
+    char line1[128], line2[128];
+    CHECK(fgets(line1, sizeof line1, f) != NULL);
+    CHECK(fgets(line2, sizeof line2, f) != NULL);
+    fclose(f);
+    CHECK_STR(line1, "[1]-  Running                 sleep 100 &\n");
+    CHECK(strncmp(line2, "[2]+ 200 Running", 16) == 0);
+    shell_free(&sh);
+}

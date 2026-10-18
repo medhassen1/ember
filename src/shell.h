@@ -3,7 +3,10 @@
 
 #include <sys/types.h>
 
+#include <termios.h>
+
 #include "history.h"
+#include "jobs.h"
 #include "util.h"
 
 typedef struct {
@@ -17,7 +20,7 @@ typedef struct {
     char *value;
 } Alias;
 
-typedef struct {
+struct Shell {
     Var *vars;
     size_t nvars, cvars;
     Alias *aliases;
@@ -30,7 +33,14 @@ typedef struct {
     int interactive;
     int exiting;         /* set by `exit`; unwinds the run loop */
     int exit_code;
-} Shell;
+    JobTable jobs;
+    int jc;              /* job control active (interactive with a terminal) */
+    int tty;             /* controlling terminal descriptor when jc is on */
+    pid_t shell_pgid;
+    struct termios shell_tmodes; /* terminal settings to restore after jobs */
+    pid_t last_bg_pid;   /* $! */
+    int in_subshell;     /* running inside a forked ( ... ) */
+};
 
 /* `envp` seeds exported variables; may be NULL. */
 void shell_init(Shell *sh, char **envp, const char *name);

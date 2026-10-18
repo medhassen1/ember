@@ -153,6 +153,8 @@ void shell_init(Shell *sh, char **envp, const char *name) {
     memset(sh, 0, sizeof *sh);
     history_init(&sh->history);
     vec_init(&sh->params);
+    jobs_init(&sh->jobs);
+    sh->tty = -1;
     sh->name = xstrdup(name ? name : "ember");
     sh->pid = getpid();
     for (size_t i = 0; envp && envp[i]; i++) {
@@ -180,6 +182,7 @@ void shell_free(Shell *sh) {
     xfree(sh->aliases);
     history_free(&sh->history);
     vec_free_all(&sh->params);
+    jobs_free(&sh->jobs);
     xfree(sh->name);
     memset(sh, 0, sizeof *sh);
 }

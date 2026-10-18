@@ -17,7 +17,10 @@ typedef enum {
     T_GREAT,    /* >  */
     T_DGREAT,   /* >> */
     T_LESSAND,  /* <& */
-    T_GREATAND  /* >& */
+    T_GREATAND, /* >& */
+    T_LPAREN,   /* (  */
+    T_RPAREN,   /* )  */
+    T_DSEMI     /* ;; */
 } TokenType;
 
 typedef struct {

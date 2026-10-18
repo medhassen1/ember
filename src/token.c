@@ -42,6 +42,9 @@ const char *token_type_name(TokenType type) {
     case T_DGREAT: return ">>";
     case T_LESSAND: return "<&";
     case T_GREATAND: return ">&";
+    case T_LPAREN: return "(";
+    case T_RPAREN: return ")";
+    case T_DSEMI: return ";;";
     }
     return "?";
 }
@@ -51,7 +54,7 @@ static int is_blank(char c) {
 }
 
 static int is_operator_char(char c) {
-    return c == '|' || c == '&' || c == ';' || c == '<' || c == '>';
+    return c == '|' || c == '&' || c == ';' || c == '<' || c == '>' || c == '(' || c == ')';
 }
 
 static int is_word_end(char c) {
@@ -108,7 +111,9 @@ static int scan_operator(const char *src, size_t *i, TokenList *out) {
     switch (c) {
     case '|': if (n == '|') { type = T_OR_IF; len = 2; } else type = T_PIPE; break;
     case '&': if (n == '&') { type = T_AND_IF; len = 2; } else type = T_AMP; break;
-    case ';': type = T_SEMI; break;
+    case ';': if (n == ';') { type = T_DSEMI; len = 2; } else type = T_SEMI; break;
+    case '(': type = T_LPAREN; break;
+    case ')': type = T_RPAREN; break;
     case '<': if (n == '&') { type = T_LESSAND; len = 2; } else type = T_LESS; break;
     case '>':
         if (n == '>') { type = T_DGREAT; len = 2; }
@@ -142,6 +147,10 @@ char *tokenize(const char *src, TokenList *out) {
             str_init(&word);
             while (!is_word_end(src[i])) {
                 char *err;
+                if (src[i] == '$' && src[i + 1] == '(') {
+                    str_free(&word);
+                    return xstrdup("command substitution is not supported yet");
+                }
                 if (src[i] == '\\' && src[i + 1] == '\n') {
                     i += 2;
                 } else if (src[i] == '\\' || src[i] == '\'' || src[i] == '"') {
@@ -150,17 +159,6 @@ char *tokenize(const char *src, TokenList *out) {
                         str_free(&word);
                         return err;
                     }
-                } else if (src[i] == '(' || src[i] == ')') {
-                    Str msg;
-                    str_init(&msg);
-                    if (src[i] == '(' && word.len > 0 && word.data[word.len - 1] == '$')
-                        str_puts(&msg, "command substitution is not supported yet");
-                    else
-                        str_printf(&msg, "syntax error near unexpected token `%c'", src[i]);
-                    str_free(&word);
-                    char *result = str_take(&msg);
-                    str_free(&msg);
-                    return result;
                 } else {
                     str_putc(&word, src[i++]);
                 }

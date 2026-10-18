@@ -90,10 +90,9 @@ TEST(token_reports_unterminated_quotes) {
     EXPECT_TOKENS("echo \"oops", "ERR:unterminated double quote");
 }
 
-TEST(token_rejects_unquoted_parentheses) {
-    EXPECT_TOKENS("echo (", "ERR:syntax error near unexpected token `('");
-    EXPECT_TOKENS("a ) b", "ERR:syntax error near unexpected token `)'");
-    EXPECT_TOKENS("echo $(date)", "ERR:command substitution is not supported yet");
+TEST(token_splits_parentheses_and_double_semicolon) {
+    EXPECT_TOKENS("(a)", "( a )");
+    EXPECT_TOKENS("a;;b", "a ;; b");
     EXPECT_TOKENS("echo '(' \\( \"(\"", "echo '(' \\( \"(\"");
 }
 

@@ -45,6 +45,7 @@ unit: tests/unit_runner
 e2e: ember
 	./tests/e2e.sh ./ember
 	python3 tests/pty_e2e.py ./ember
+	cd tests && python3 pty_jobs.py ../ember
 
 test: unit e2e
 

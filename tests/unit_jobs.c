@@ -131,3 +131,70 @@ TEST(jobs_unknown_pids_are_ignored) {
     CHECK_INT(j->state, JOB_RUNNING);
     shell_free(&sh);
 }
+
+TEST(jobs_stop_and_continue_cycle) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *j = add(&sh, 100, 2, "a | b");
+    jobs_note_status(&sh, 100, WS_STOPPED(SIGTSTP));
+    CHECK_INT(j->state, JOB_STOPPED);
+    CHECK_INT(j->notified, 0);
+    j->notified = 1;
+    jobs_note_status(&sh, 101, WS_STOPPED(SIGTSTP));
+    CHECK_INT(j->notified, 1); /* the second process must not re-announce */
+    jobs_note_status(&sh, 100, WS_CONTINUED);
+    CHECK_INT(j->state, JOB_RUNNING);
+    shell_free(&sh);
+}
+
+TEST(jobs_current_prefers_stopped_jobs) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *a = add(&sh, 100, 1, "first");
+    Job *b = add(&sh, 200, 1, "second");
+    CHECK(jobs_current(&sh) == b);
+    CHECK(jobs_previous(&sh) == a);
+    jobs_note_status(&sh, 100, WS_STOPPED(SIGTSTP));
+    CHECK(jobs_current(&sh) == a);
+    CHECK(jobs_previous(&sh) == b);
+    shell_free(&sh);
+}
+
+TEST(jobs_current_ignores_finished_jobs) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *a = add(&sh, 100, 1, "one");
+    Job *b = add(&sh, 200, 1, "two");
+    jobs_note_status(&sh, 200, WS_EXIT(0));
+    CHECK(jobs_current(&sh) == a);
+    CHECK(jobs_previous(&sh) == NULL);
+    (void)b;
+    shell_free(&sh);
+}
+
+TEST(jobs_prune_drops_only_reported_finished_jobs) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    Job *a = add(&sh, 100, 1, "a");
+    Job *b = add(&sh, 200, 1, "b");
+    Job *c = add(&sh, 300, 1, "c");
+    jobs_note_status(&sh, 100, WS_EXIT(0));
+    jobs_note_status(&sh, 200, WS_EXIT(0));
+    a->notified = 1;
+    jobs_prune(&sh);
+    CHECK_INT(sh.jobs.len, 2);
+    CHECK(jobs_find_id(&sh, b->id) == b);
+    CHECK(jobs_find_id(&sh, c->id) == c);
+    shell_free(&sh);
+}
+
+TEST(jobs_forget_empties_the_table) {
+    Shell sh;
+    shell_init(&sh, NULL, "t");
+    add(&sh, 100, 1, "a");
+    add(&sh, 200, 1, "b");
+    jobs_forget(&sh);
+    CHECK_INT(sh.jobs.len, 0);
+    CHECK_INT(add(&sh, 300, 1, "c")->id, 1);
+    shell_free(&sh);
+}

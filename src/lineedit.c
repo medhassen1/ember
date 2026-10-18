@@ -9,6 +9,8 @@
 
 #include "linebuf.h"
 
+volatile sig_atomic_t lineedit_winch;
+
 static char *read_plain(const char *prompt) {
     fputs(prompt, stdout);
     fflush(stdout);

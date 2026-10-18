@@ -9,6 +9,7 @@
 
 #include "exec.h"
 #include "lineedit.h"
+#include "prompt.h"
 #include "shell.h"
 
 extern char **environ;
@@ -67,30 +68,6 @@ static void init_job_control(Shell *sh) {
     sh->jc = 1;
 }
 
-/* "ember:~/src$ " or "ember[1]:/tmp# " after a failing command. */
-static char *build_prompt(const Shell *sh) {
-    const char *pwd = shell_get(sh, "PWD");
-    const char *home = shell_get(sh, "HOME");
-    char cwd[PATH_MAX];
-    if (!pwd && getcwd(cwd, sizeof cwd)) pwd = cwd;
-    Str p;
-    str_init(&p);
-    str_puts(&p, "ember");
-    if (sh->last_status != 0) str_printf(&p, "[%d]", sh->last_status);
-    str_putc(&p, ':');
-    if (pwd && home && *home && strncmp(pwd, home, strlen(home)) == 0 &&
-        (pwd[strlen(home)] == '\0' || pwd[strlen(home)] == '/')) {
-        str_putc(&p, '~');
-        str_puts(&p, pwd + strlen(home));
-    } else {
-        str_puts(&p, pwd ? pwd : "?");
-    }
-    str_puts(&p, geteuid() == 0 ? "# " : "$ ");
-    char *out = str_take(&p);
-    str_free(&p);
-    return out;
-}
-
 static void load_rc(Shell *sh) {
     const char *home = shell_get(sh, "HOME");
     if (!home) return;
@@ -107,7 +84,7 @@ static int run_interactive(Shell *sh) {
     load_rc(sh);
     while (!sh->exiting) {
         exec_reap_background(sh);
-        char *prompt = build_prompt(sh);
+        char *prompt = prompt_primary(sh);
         char *line = lineedit_read(sh, prompt);
         xfree(prompt);
         sh->cmd_seq++;
@@ -120,7 +97,9 @@ static int run_interactive(Shell *sh) {
         str_puts(&src, line);
         xfree(line);
         while (source_needs_more(src.data)) {
-            char *more = lineedit_read(sh, "> ");
+            char *cont = prompt_secondary(sh);
+            char *more = lineedit_read(sh, cont);
+            xfree(cont);
             if (!more) break;
             str_putc(&src, '\n');
             str_puts(&src, more);

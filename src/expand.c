@@ -15,6 +15,11 @@ char *expand_parameter(Shell *sh, const char *name) {
         snprintf(buf, sizeof buf, "%ld", (long)sh->pid);
         return xstrdup(buf);
     }
+    if (strcmp(name, "!") == 0) {
+        if (sh->last_bg_pid == 0) return xstrdup("");
+        snprintf(buf, sizeof buf, "%ld", (long)sh->last_bg_pid);
+        return xstrdup(buf);
+    }
     if (strcmp(name, "#") == 0) {
         snprintf(buf, sizeof buf, "%zu", sh->params.len);
         return xstrdup(buf);
@@ -105,7 +110,7 @@ static void expand_dollar(Ctx *c, const char *raw, size_t *i, int quoted) {
         while (is_name_char(raw[k])) k++;
         name = xstrndup(raw + j, k - j);
         j = k;
-    } else if (isdigit((unsigned char)raw[j]) || strchr("?$#@*", raw[j]) != NULL) {
+    } else if (isdigit((unsigned char)raw[j]) || strchr("?$#@*!", raw[j]) != NULL) {
         if (raw[j] == '\0') {
             name = NULL;
         } else {

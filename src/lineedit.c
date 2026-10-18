@@ -4,9 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
+#include "layout.h"
 #include "linebuf.h"
 
 volatile sig_atomic_t lineedit_winch;
@@ -34,21 +36,51 @@ static int read_byte(void) {
         if (n == 1) return c;
         if (n == 0) return -1;
         if (errno != EINTR) return -1;
+        if (lineedit_winch) {
+            lineedit_winch = 0;
+            return -2; /* terminal resized: caller redraws */
+        }
     }
 }
 
+static size_t terminal_width(void) {
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) return ws.ws_col;
+    return 80;
+}
+
+/* Row (relative to the first row of the prompt) the cursor was left on by the
+ * previous redraw, so the next one can climb back to the top. */
+static size_t g_cursor_row;
+
 static void redraw(const char *prompt, const LineBuf *b) {
+    Layout l = layout_compute(strlen(prompt), b->text.data, b->text.len, b->cursor, terminal_width());
     Str out;
     str_init(&out);
-    str_puts(&out, "\r");
+    if (g_cursor_row > 0) str_printf(&out, "\x1b[%zuA", g_cursor_row);
+    str_puts(&out, "\r\x1b[J");
     str_puts(&out, prompt);
     str_putn(&out, b->text.data, b->text.len);
-    str_puts(&out, "\x1b[K\r");
-    size_t col = strlen(prompt) + b->cursor;
-    if (col > 0) str_printf(&out, "\x1b[%zuC", col);
+    /* A line that exactly fills a row leaves the cursor in the pending-wrap
+     * state; push it onto the next row so the arithmetic below holds. */
+    if (l.end_col == 0 && (l.end_row > 0)) str_puts(&out, " \r");
+    if (l.end_row > l.cursor_row) str_printf(&out, "\x1b[%zuA", l.end_row - l.cursor_row);
+    str_putc(&out, '\r');
+    if (l.cursor_col > 0) str_printf(&out, "\x1b[%zuC", l.cursor_col);
     ssize_t ignored = write(STDOUT_FILENO, out.data, out.len);
     (void)ignored;
+    g_cursor_row = l.cursor_row;
     str_free(&out);
+}
+
+/* Park the cursor at the end of the line before printing a newline, so the
+ * next prompt starts below everything that was drawn. */
+static void finish_line(const char *prompt, LineBuf *b, const char *suffix) {
+    linebuf_end(b);
+    redraw(prompt, b);
+    ssize_t ignored = write(STDOUT_FILENO, suffix, strlen(suffix));
+    (void)ignored;
+    g_cursor_row = 0;
 }
 
 typedef enum { KEY_NONE, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HOME, KEY_END, KEY_DELETE } Key;
@@ -138,6 +170,7 @@ char *lineedit_read(Shell *sh, const char *prompt) {
     Browse br = {sh, history_len(&sh->history), NULL};
     char *result = NULL;
     int done = 0;
+    g_cursor_row = 0;
     redraw(prompt, &b);
     while (!done) {
         int c = read_byte();
@@ -145,22 +178,24 @@ char *lineedit_read(Shell *sh, const char *prompt) {
         case -1:
             done = 1;
             break;
+        case -2:
+            break; /* resize: fall through to the redraw below */
         case '\r':
         case '\n':
-            if (write(STDOUT_FILENO, "\r\n", 2) < 0) { /* ignore */ }
+            finish_line(prompt, &b, "\r\n");
             result = str_take(&b.text);
             done = 1;
             break;
         case 4: /* Ctrl-D */
             if (b.text.len == 0) {
-                if (write(STDOUT_FILENO, "\r\n", 2) < 0) { /* ignore */ }
+                finish_line(prompt, &b, "\r\n");
                 done = 1;
             } else {
                 linebuf_delete(&b);
             }
             break;
         case 3: /* Ctrl-C */
-            if (write(STDOUT_FILENO, "^C\r\n", 4) < 0) { /* ignore */ }
+            finish_line(prompt, &b, "^C\r\n");
             result = xstrdup("");
             done = 1;
             break;
@@ -176,6 +211,7 @@ char *lineedit_read(Shell *sh, const char *prompt) {
         case 14: history_step(&br, &b, +1); break;
         case 12: /* Ctrl-L */
             if (write(STDOUT_FILENO, "\x1b[H\x1b[2J", 7) < 0) { /* ignore */ }
+            g_cursor_row = 0;
             break;
         case 127:
         case 8:

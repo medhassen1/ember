@@ -3,7 +3,7 @@
 
 import re
 
-from ptylib import CTRL_C, CTRL_Z, Results, Session, clean
+from ptylib import CTRL_C, CTRL_D, CTRL_Z, Results, Session, clean
 
 R = Results("pty jobs")
 s = Session()
@@ -115,4 +115,46 @@ out = s.command("echo alive")
 R.check("shell ignores ctrl-z and survives ctrl-c", "alive" in out.split("\n"), out)
 
 R.check("clean exit", s.close() == 0)
+
+# --- leaving with stopped jobs ---------------------------------------------------------
+import os
+import time
+
+s = Session()
+s.command("sleep 30", wait=False)
+s.settle(0.3)
+s.key(CTRL_Z, r"Stopped")
+out = s.command("jobs -p")
+pid = int(next(l for l in out.split("\n") if l.strip().isdigit()))
+out = s.command("exit")
+R.check("first exit warns about stopped jobs", "There are stopped jobs." in out, out)
+out = s.command("echo still here")
+R.check("shell stays alive after the warning", "still here" in out.split("\n"), out)
+s.command("exit", wait=False)
+s.settle(0.2)
+s.command("exit", wait=False)
+_, status = os.waitpid(s.pid, 0)
+R.check("repeating exit leaves the shell", os.WIFEXITED(status), status)
+time.sleep(0.3)
+try:
+    os.kill(pid, 0)
+    gone = False
+except ProcessLookupError:
+    gone = True
+R.check("stopped job is hung up on exit", gone, pid)
+
+s = Session()
+s.command("sleep 30", wait=False)
+s.settle(0.3)
+s.key(CTRL_Z, r"Stopped")
+s.send(CTRL_D)
+s.settle(0.3)
+R.check("ctrl-d warns too", "There are stopped jobs." in clean(s.buf), s.buf)
+s.send(CTRL_D)
+try:
+    _, status = os.waitpid(s.pid, 0)
+    R.check("second ctrl-d exits", True)
+except ChildProcessError:
+    R.check("second ctrl-d exits", False)
+
 R.finish()

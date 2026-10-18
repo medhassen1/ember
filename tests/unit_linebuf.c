@@ -118,3 +118,43 @@ TEST(linebuf_does_not_leak) {
     linebuf_free(&b);
     CHECK_INT(xalloc_live(), before);
 }
+
+TEST(linebuf_moves_over_whole_utf8_characters) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "a\xc3\xa9z"); /* a é z */
+    CHECK_INT(b.cursor, 4);
+    linebuf_left(&b);
+    CHECK_INT(b.cursor, 3);
+    linebuf_left(&b);
+    CHECK_INT(b.cursor, 1); /* jumped over both bytes of é */
+    linebuf_right(&b);
+    CHECK_INT(b.cursor, 3);
+    linebuf_free(&b);
+}
+
+TEST(linebuf_deletes_whole_utf8_characters) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "x\xe2\x82\xac" "y"); /* x € y */
+    linebuf_left(&b);
+    linebuf_backspace(&b);
+    CHECK_STR(b.text.data, "xy");
+    CHECK_INT(b.cursor, 1);
+    linebuf_free(&b);
+    linebuf_init(&b);
+    type(&b, "\xc3\xa9\xc3\xa9");
+    linebuf_home(&b);
+    linebuf_delete(&b);
+    CHECK_STR(b.text.data, "\xc3\xa9");
+    linebuf_free(&b);
+}
+
+TEST(linebuf_transposes_multibyte_characters) {
+    LineBuf b;
+    linebuf_init(&b);
+    type(&b, "\xc3\xa9x");
+    linebuf_transpose(&b);
+    CHECK_STR(b.text.data, "x\xc3\xa9");
+    linebuf_free(&b);
+}

@@ -138,9 +138,7 @@ TEST(expand_lone_dollar_is_literal) {
     setup();
     EXPECT_FIELDS("$", "$");
     EXPECT_FIELDS("a$", "a$");
-    EXPECT_FIELDS("$-x", "$-x");
     EXPECT_FIELDS("\"$ \"", "$ ");
-    EXPECT_FIELDS("${}", "${}");
     shell_free(&g_sh);
 }
 
@@ -181,4 +179,23 @@ TEST(expand_does_not_leak) {
     xfree(a);
     shell_free(&g_sh);
     CHECK_INT(xalloc_live(), before);
+}
+
+TEST(expand_option_flags_parameter_is_empty_by_default) {
+    setup();
+    EXPECT_FIELDS("a$-b", "ab");
+    shell_free(&g_sh);
+}
+
+TEST(expand_bad_substitution_sets_the_error_flag) {
+    setup();
+    char *r = fields("${}");
+    CHECK_STR(r, "");
+    xfree(r);
+    CHECK_INT(g_sh.expand_error, 1);
+    g_sh.expand_error = 0;
+    r = fields("${1x}");
+    xfree(r);
+    CHECK_INT(g_sh.expand_error, 1);
+    shell_free(&g_sh);
 }

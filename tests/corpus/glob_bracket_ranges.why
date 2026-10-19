@@ -1,0 +1,1 @@
+[^...] negates a bracket expression through libc fnmatch (as in bash); dash treats ^ as a literal member

@@ -144,3 +144,83 @@ TEST(token_unterminated_substitutions_are_errors) {
     xfree(err);
     tokens_free(&t);
 }
+
+TEST(token_heredoc_body_replaces_the_delimiter_word) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cat <<EOF\nline one\nline two\nEOF\necho after\n", &t) == NULL);
+    /* cat, <<, body, NEWLINE, echo, after, NEWLINE, EOF */
+    CHECK_INT(t.items[1].type, T_DLESS);
+    CHECK_INT(t.items[2].type, T_WORD);
+    CHECK_STR(t.items[2].text, "line one\nline two\n");
+    CHECK_INT(t.items[2].flags, 0);
+    CHECK_INT(t.items[3].type, T_NEWLINE);
+    CHECK_STR(t.items[4].text, "echo");
+    tokens_free(&t);
+}
+
+TEST(token_heredoc_quoted_delimiter_is_literal) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cat <<'END'\n$x\nEND\n", &t) == NULL);
+    CHECK_STR(t.items[2].text, "$x\n");
+    CHECK_INT(t.items[2].flags, TF_QUOTED_DELIM);
+    tokens_free(&t);
+    tokens_init(&t);
+    CHECK(tokenize("cat << \\E\"N\"D\nbody\nEND\n", &t) == NULL);
+    CHECK_INT(t.items[2].flags, TF_QUOTED_DELIM);
+    tokens_free(&t);
+}
+
+TEST(token_heredoc_dash_strips_leading_tabs) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cat <<-EOF\n\t\tindented\n\tEOF\n", &t) == NULL);
+    CHECK_INT(t.items[1].type, T_DLESSDASH);
+    CHECK_STR(t.items[2].text, "indented\n");
+    tokens_free(&t);
+}
+
+TEST(token_two_heredocs_on_one_line_read_in_order) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cmd <<A <<B\nfirst\nA\nsecond\nB\n", &t) == NULL);
+    CHECK_STR(t.items[2].text, "first\n");
+    CHECK_STR(t.items[4].text, "second\n");
+    tokens_free(&t);
+}
+
+TEST(token_heredoc_without_terminator_is_incomplete) {
+    TokenList t;
+    tokens_init(&t);
+    char *err = tokenize("cat <<EOF\nno end\n", &t);
+    CHECK(err != NULL && strstr(err, "unterminated here-document") != NULL);
+    xfree(err);
+    tokens_free(&t);
+    tokens_init(&t);
+    err = tokenize("cat <<EOF", &t);
+    CHECK(err != NULL);
+    xfree(err);
+    tokens_free(&t);
+}
+
+TEST(token_here_string_operator) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cat <<< word", &t) == NULL);
+    CHECK_INT(t.items[1].type, T_TLESS);
+    CHECK_INT(t.items[2].type, T_WORD);
+    tokens_free(&t);
+}
+
+TEST(token_heredoc_empty_body_and_blank_lines) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("cat <<EOF\nEOF\n", &t) == NULL);
+    CHECK_STR(t.items[2].text, "");
+    tokens_free(&t);
+    tokens_init(&t);
+    CHECK(tokenize("cat <<EOF\n\n\nx\nEOF\n", &t) == NULL);
+    CHECK_STR(t.items[2].text, "\n\nx\n");
+    tokens_free(&t);
+}

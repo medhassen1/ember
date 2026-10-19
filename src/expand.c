@@ -158,6 +158,10 @@ static void put_n(Ctx *c, const char *s, size_t n, int quoted) {
     if (n > 0 || quoted) c->has = 1;
 }
 
+static int is_ifs_white(char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\n';
+}
+
 /* Append an expansion result; split on IFS when unquoted. */
 static void add_expansion(Ctx *c, const char *value, int quoted) {
     if (quoted || !c->split) {
@@ -166,14 +170,35 @@ static void add_expansion(Ctx *c, const char *value, int quoted) {
     }
     const char *ifs = shell_get(c->sh, "IFS");
     if (!ifs) ifs = " \t\n";
-    for (const char *p = value; *p; p++) {
-        if (*p && strchr(ifs, *p)) {
-            /* Whitespace delimiters collapse; any other IFS character ends a
-             * field even when that field is empty ("a::b" has three fields). */
-            if (*p != ' ' && *p != '\t' && *p != '\n') c->has = 1;
-            flush_field(c);
-        } else {
+    const char *p = value;
+    while (*p) {
+        if (!strchr(ifs, *p)) {
             put_n(c, p, 1, 0);
+            p++;
+            continue;
+        }
+        if (is_ifs_white(*p)) {
+            /* A run of IFS whitespace ends the field in progress. If a
+             * non-whitespace IFS character follows, it belongs to the same
+             * delimiter unless there was no field before the whitespace. */
+            int had_field = c->has;
+            while (*p && is_ifs_white(*p) && strchr(ifs, *p)) p++;
+            flush_field(c);
+            if (*p && strchr(ifs, *p) && !is_ifs_white(*p)) {
+                if (!had_field) {
+                    c->has = 1;
+                    flush_field(c);
+                }
+                p++;
+                while (*p && is_ifs_white(*p) && strchr(ifs, *p)) p++;
+            }
+        } else {
+            /* A non-whitespace delimiter ends a field even when it is empty
+             * ("a::b" has three fields); IFS whitespace after it is absorbed. */
+            c->has = 1;
+            flush_field(c);
+            p++;
+            while (*p && is_ifs_white(*p) && strchr(ifs, *p)) p++;
         }
     }
 }

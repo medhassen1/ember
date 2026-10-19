@@ -10,13 +10,16 @@ typedef enum {
     R_OUT,      /* [n]> file  */
     R_APPEND,   /* [n]>> file */
     R_DUP_IN,   /* [n]<& fd   */
-    R_DUP_OUT   /* [n]>& fd   */
+    R_DUP_OUT,  /* [n]>& fd   */
+    R_HEREDOC,  /* [n]<< delim: target holds the body */
+    R_HERESTR   /* [n]<<< word */
 } RedirKind;
 
 typedef struct {
     int fd;          /* descriptor being redirected */
     RedirKind kind;
-    char *target;    /* raw word, expanded at run time */
+    char *target;    /* raw word, expanded at run time (a here-document's body) */
+    int literal;     /* here-document with a quoted delimiter: body is not expanded */
 } Redir;
 
 typedef struct List List;

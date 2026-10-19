@@ -46,7 +46,8 @@ int is_assignment_word(const char *word) {
 }
 
 static int is_redirect(TokenType t) {
-    return t == T_LESS || t == T_GREAT || t == T_DGREAT || t == T_LESSAND || t == T_GREATAND;
+    return t == T_LESS || t == T_GREAT || t == T_DGREAT || t == T_LESSAND || t == T_GREATAND ||
+           t == T_DLESS || t == T_DLESSDASH || t == T_TLESS;
 }
 
 static RedirKind redirect_kind(TokenType t) {
@@ -54,13 +55,16 @@ static RedirKind redirect_kind(TokenType t) {
     case T_LESS: return R_IN;
     case T_GREAT: return R_OUT;
     case T_DGREAT: return R_APPEND;
+    case T_DLESS:
+    case T_DLESSDASH: return R_HEREDOC;
+    case T_TLESS: return R_HERESTR;
     case T_LESSAND: return R_DUP_IN;
     default: return R_DUP_OUT;
     }
 }
 
 static int default_fd(RedirKind k) {
-    return (k == R_IN || k == R_DUP_IN) ? 0 : 1;
+    return (k == R_IN || k == R_DUP_IN || k == R_HEREDOC || k == R_HERESTR) ? 0 : 1;
 }
 
 /* Parses "[n] op word" at the cursor. */
@@ -75,6 +79,7 @@ static char *parse_redirect(Parser *p, Command *cmd) {
     advance(p);
     RedirKind kind = redirect_kind(op);
     command_add_redir(cmd, fd >= 0 ? fd : default_fd(kind), kind, xstrdup(target->text));
+    if (kind == R_HEREDOC) cmd->redirs[cmd->nredirs - 1].literal = (target->flags & TF_QUOTED_DELIM) != 0;
     return NULL;
 }
 

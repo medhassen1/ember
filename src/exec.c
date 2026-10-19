@@ -94,6 +94,74 @@ static int parse_fd_word(const char *s) {
     return atoi(s);
 }
 
+/* Give the here-document body a readable descriptor: a pipe for small bodies,
+ * an unlinked temporary file for large ones (a pipe writer would block). */
+static int heredoc_fd(const char *body, size_t len) {
+    if (len < 4096) {
+        int p[2];
+        if (pipe(p) < 0) return -1;
+        if (len && write(p[1], body, len) < 0) {
+            close(p[0]);
+            close(p[1]);
+            return -1;
+        }
+        close(p[1]);
+        return p[0];
+    }
+    const char *dir = getenv("TMPDIR");
+    char path[512];
+    snprintf(path, sizeof path, "%s/ember-heredoc-XXXXXX", dir && *dir ? dir : "/tmp");
+    int fd = mkstemp(path);
+    if (fd < 0) return -1;
+    unlink(path);
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, body + off, len - off);
+        if (n < 0) {
+            close(fd);
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    lseek(fd, 0, SEEK_SET);
+    return fd;
+}
+
+/* Redirect r->fd from a here-document or here-string. Returns 0 or -1. */
+static int apply_here(Shell *sh, const Redir *r, RedirState *st) {
+    char *body;
+    if (r->kind == R_HERESTR) {
+        char *w = expand_word_string(sh, r->target);
+        Str s;
+        str_init(&s);
+        str_puts(&s, w);
+        str_putc(&s, '\n');
+        body = str_take(&s);
+        str_free(&s);
+        xfree(w);
+    } else if (r->literal) {
+        body = xstrdup(r->target);
+    } else {
+        body = expand_heredoc_body(sh, r->target);
+    }
+    if (sh->expand_error) {
+        xfree(body);
+        return -1;
+    }
+    save_fd(st, r->fd);
+    int fd = heredoc_fd(body, strlen(body));
+    xfree(body);
+    if (fd < 0) {
+        fprintf(stderr, "ember: here-document: %s\n", strerror(errno));
+        return -1;
+    }
+    if (fd != r->fd) {
+        dup2(fd, r->fd);
+        close(fd);
+    }
+    return 0;
+}
+
 /* After an expansion: if it failed, clear the flag, end a non-interactive
  * shell when the failure was fatal, and return the status to report (0 if the
  * expansion succeeded). */
@@ -113,6 +181,13 @@ static int take_expand_error(Shell *sh) {
 static int apply_redirs(Shell *sh, const Command *cmd, RedirState *st) {
     for (size_t i = 0; i < cmd->nredirs; i++) {
         const Redir *r = &cmd->redirs[i];
+        if (r->kind == R_HEREDOC || r->kind == R_HERESTR) {
+            if (apply_here(sh, r, st) < 0) {
+                take_expand_error(sh);
+                return -1;
+            }
+            continue;
+        }
         char *target = expand_word_string(sh, r->target);
         if (take_expand_error(sh)) {
             xfree(target);

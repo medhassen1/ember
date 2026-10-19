@@ -37,6 +37,7 @@ void command_add_redir(Command *c, int fd, RedirKind kind, char *target) {
     c->redirs[c->nredirs].fd = fd;
     c->redirs[c->nredirs].kind = kind;
     c->redirs[c->nredirs].target = target;
+    c->redirs[c->nredirs].literal = 0;
     c->nredirs++;
 }
 

@@ -24,6 +24,7 @@ void tokens_push(TokenList *t, TokenType type, char *text) {
     }
     t->items[t->len].type = type;
     t->items[t->len].text = text;
+    t->items[t->len].flags = 0;
     t->len++;
 }
 
@@ -46,6 +47,9 @@ const char *token_type_name(TokenType type) {
     case T_LPAREN: return "(";
     case T_RPAREN: return ")";
     case T_DSEMI: return ";;";
+    case T_DLESS: return "<<";
+    case T_DLESSDASH: return "<<-";
+    case T_TLESS: return "<<<";
     }
     return "?";
 }
@@ -141,7 +145,13 @@ static int scan_operator(const char *src, size_t *i, TokenList *out) {
     case ';': if (n == ';') { type = T_DSEMI; len = 2; } else type = T_SEMI; break;
     case '(': type = T_LPAREN; break;
     case ')': type = T_RPAREN; break;
-    case '<': if (n == '&') { type = T_LESSAND; len = 2; } else type = T_LESS; break;
+    case '<':
+        if (n == '&') { type = T_LESSAND; len = 2; }
+        else if (n == '<' && src[*i + 2] == '<') { type = T_TLESS; len = 3; }
+        else if (n == '<' && src[*i + 2] == '-') { type = T_DLESSDASH; len = 3; }
+        else if (n == '<') { type = T_DLESS; len = 2; }
+        else type = T_LESS;
+        break;
     case '>':
         if (n == '>') { type = T_DGREAT; len = 2; }
         else if (n == '&') { type = T_GREATAND; len = 2; }

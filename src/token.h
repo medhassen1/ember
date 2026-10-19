@@ -20,12 +20,19 @@ typedef enum {
     T_GREATAND, /* >& */
     T_LPAREN,   /* (  */
     T_RPAREN,   /* )  */
-    T_DSEMI     /* ;; */
+    T_DSEMI,    /* ;; */
+    T_DLESS,    /* << */
+    T_DLESSDASH,/* <<- */
+    T_TLESS     /* <<< */
 } TokenType;
+
+/* Token flags. */
+#define TF_QUOTED_DELIM 1 /* here-document whose delimiter was quoted: body is literal */
 
 typedef struct {
     TokenType type;
-    char *text; /* NULL for operators and T_EOF */
+    char *text; /* NULL for operators and T_EOF; for a here-document, the body */
+    int flags;
 } Token;
 
 typedef struct {

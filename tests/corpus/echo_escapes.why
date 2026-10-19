@@ -1,0 +1,1 @@
+echo never interprets backslash escapes unless -e is given (bash behaviour); dash's echo always does

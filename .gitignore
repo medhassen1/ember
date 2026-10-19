@@ -4,3 +4,5 @@
 *.d
 /tests/unit_runner
 .DS_Store
+__pycache__/
+*.pyc

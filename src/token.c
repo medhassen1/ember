@@ -1,4 +1,5 @@
 #include "token.h"
+#include "scan.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -61,6 +62,28 @@ static int is_word_end(char c) {
     return c == '\0' || c == '\n' || is_blank(c) || is_operator_char(c);
 }
 
+/* Copy a `$(..)`, `$((..))`, `${..}` or backtick construct at src[*i] to
+ * `word` verbatim. A lone '$' is copied as one character. */
+static char *scan_substitution(const char *src, size_t *i, Str *word) {
+    size_t end;
+    if (src[*i] == '`') {
+        end = scan_backtick_end(src, *i);
+        if (end == 0) return xstrdup("unterminated backquote");
+    } else if (src[*i + 1] == '(') {
+        end = scan_dollar_end(src, *i);
+        if (end == 0) return xstrdup("unterminated command substitution");
+    } else if (src[*i + 1] == '{') {
+        end = scan_dollar_end(src, *i);
+        if (end == 0) return xstrdup("unterminated parameter expansion");
+    } else {
+        str_putc(word, src[(*i)++]);
+        return NULL;
+    }
+    str_putn(word, src + *i, end - *i);
+    *i = end;
+    return NULL;
+}
+
 /* Scan one quoted or escaped unit starting at src[*i], appending it raw to
  * `word`. Returns an error message or NULL. */
 static char *scan_quoted(const char *src, size_t *i, Str *word) {
@@ -87,6 +110,10 @@ static char *scan_quoted(const char *src, size_t *i, Str *word) {
     while (src[*i] && src[*i] != '"') {
         if (src[*i] == '\\' && src[*i + 1]) {
             str_putc(word, src[(*i)++]);
+        } else if (src[*i] == '$' || src[*i] == '`') {
+            char *err = scan_substitution(src, i, word);
+            if (err) return err;
+            continue;
         }
         str_putc(word, src[(*i)++]);
     }
@@ -147,11 +174,13 @@ char *tokenize(const char *src, TokenList *out) {
             str_init(&word);
             while (!is_word_end(src[i])) {
                 char *err;
-                if (src[i] == '$' && src[i + 1] == '(') {
-                    str_free(&word);
-                    return xstrdup("command substitution is not supported yet");
-                }
-                if (src[i] == '\\' && src[i + 1] == '\n') {
+                if (src[i] == '$' || src[i] == '`') {
+                    err = scan_substitution(src, &i, &word);
+                    if (err) {
+                        str_free(&word);
+                        return err;
+                    }
+                } else if (src[i] == '\\' && src[i + 1] == '\n') {
                     i += 2;
                 } else if (src[i] == '\\' || src[i] == '\'' || src[i] == '"') {
                     err = scan_quoted(src, &i, &word);

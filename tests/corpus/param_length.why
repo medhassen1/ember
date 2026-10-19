@@ -1,0 +1,1 @@
+${#@} and ${#*} give the number of positional parameters (as bash does); dash gives the length of the joined string

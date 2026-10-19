@@ -71,11 +71,26 @@ termios raw mode, escape-sequence decoding and history browsing, and redraws
 the whole line after every key. Limitations: bytes, not Unicode characters;
 lines longer than the terminal width are not redrawn correctly.
 
+## Expansion
+
+`expand.c` builds each field as text plus a per-character quote mask (see
+`docs/EXPANSIONS.md`). `scan.c` finds the end of nested `$(...)`, `${...}` and
+backtick constructs for the tokenizer, the expander and the brace expander.
+`brace.c` runs first and works on raw words; `arith.c` is a self-contained
+recursive-descent evaluator. Command substitution forks a subshell through
+`command_substitute` in `exec.c`. Expansions that must abort a command set
+`sh->expand_error`, which the executor turns into a status.
+
+## Here-documents
+
+The tokenizer reads here-document bodies itself: after a newline it consumes
+lines until each pending delimiter, then stores the body as the text of the
+delimiter's word token. The parser turns that into a redirection whose target
+is the body; the executor expands it (unless the delimiter was quoted) and
+supplies it on a pipe or an unlinked temporary file.
+
 ## Known gaps (see the roadmap)
 
-No subshells or groups, no globbing, no command substitution, no here-docs,
-no `${var:-default}` operators, no job control, no `if`/`while`/functions.
-Unquoted parentheses are rejected with a syntax error so those features can
-be added without changing the meaning of existing scripts. A script is parsed
-as a whole before it runs, so a syntax error anywhere prevents any of it from
-executing.
+No `if`/`while`/`for`/`case`, no functions, no `test`, no `trap`. A script is
+parsed as a whole before it runs, so a syntax error anywhere prevents any of it
+from executing.

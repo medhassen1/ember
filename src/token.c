@@ -164,9 +164,87 @@ static int scan_operator(const char *src, size_t *i, TokenList *out) {
     return 1;
 }
 
+
+/* ---- here-documents -------------------------------------------------------------- */
+
+typedef struct {
+    size_t token;   /* index of the delimiter word; its text becomes the body */
+    char *delim;    /* delimiter with quotes removed */
+    int strip_tabs; /* <<- */
+    int quoted;     /* the delimiter was quoted, so the body is not expanded */
+} PendingHeredoc;
+
+/* Remove quoting from a raw delimiter word. Sets *quoted if any was present. */
+static char *unquote_delimiter(const char *raw, int *quoted) {
+    Str out;
+    str_init(&out);
+    *quoted = 0;
+    for (size_t i = 0; raw[i]; i++) {
+        if (raw[i] == '\\' && raw[i + 1]) {
+            *quoted = 1;
+            str_putc(&out, raw[++i]);
+        } else if (raw[i] == '\'' || raw[i] == '"') {
+            char q = raw[i++];
+            *quoted = 1;
+            while (raw[i] && raw[i] != q) str_putc(&out, raw[i++]);
+            if (!raw[i]) break;
+        } else {
+            str_putc(&out, raw[i]);
+        }
+    }
+    char *r = str_take(&out);
+    str_free(&out);
+    return r;
+}
+
+/* Read the body of each pending here-document starting at src[*i] (just past
+ * a newline). Returns an error message or NULL. */
+static char *read_heredoc_bodies(const char *src, size_t *i, PendingHeredoc *pending, size_t n,
+                                 TokenList *out) {
+    for (size_t k = 0; k < n; k++) {
+        PendingHeredoc *h = &pending[k];
+        Str body;
+        str_init(&body);
+        int found = 0;
+        while (src[*i] && !found) {
+            size_t end = *i;
+            while (src[end] && src[end] != '\n') end++;
+            size_t start = *i;
+            if (h->strip_tabs) {
+                while (start < end && src[start] == '\t') start++;
+            }
+            size_t len = end - start;
+            if (len == strlen(h->delim) && strncmp(src + start, h->delim, len) == 0) {
+                found = 1;
+            } else {
+                str_putn(&body, src + start, len);
+                if (src[end] == '\n') str_putc(&body, '\n');
+            }
+            *i = src[end] == '\n' ? end + 1 : end;
+        }
+        if (!found) {
+            str_free(&body);
+            return xstrdup("unterminated here-document");
+        }
+        xfree(out->items[h->token].text);
+        out->items[h->token].text = str_take(&body);
+        out->items[h->token].flags = h->quoted ? TF_QUOTED_DELIM : 0;
+        str_free(&body);
+    }
+    return NULL;
+}
+
+static void pending_free(PendingHeredoc *p, size_t n) {
+    for (size_t i = 0; i < n; i++) xfree(p[i].delim);
+    xfree(p);
+}
+
 char *tokenize(const char *src, TokenList *out) {
     size_t i = 0;
-    while (src[i]) {
+    PendingHeredoc *pending = NULL;
+    size_t npending = 0, cpending = 0;
+    char *err = NULL;
+    while (src[i] && !err) {
         char c = src[i];
         if (is_blank(c)) {
             i++;
@@ -175,6 +253,11 @@ char *tokenize(const char *src, TokenList *out) {
         } else if (c == '\n') {
             tokens_push(out, T_NEWLINE, NULL);
             i++;
+            if (npending) {
+                err = read_heredoc_bodies(src, &i, pending, npending, out);
+                for (size_t k = 0; k < npending; k++) xfree(pending[k].delim);
+                npending = 0;
+            }
         } else if (c == '#') {
             while (src[i] && src[i] != '\n') i++;
         } else if (scan_operator(src, &i, out)) {
@@ -182,34 +265,44 @@ char *tokenize(const char *src, TokenList *out) {
         } else {
             Str word;
             str_init(&word);
-            while (!is_word_end(src[i])) {
-                char *err;
+            while (!err && !is_word_end(src[i])) {
                 if (src[i] == '$' || src[i] == '`') {
                     err = scan_substitution(src, &i, &word);
-                    if (err) {
-                        str_free(&word);
-                        return err;
-                    }
                 } else if (src[i] == '\\' && src[i + 1] == '\n') {
                     i += 2;
                 } else if (src[i] == '\\' || src[i] == '\'' || src[i] == '"') {
                     err = scan_quoted(src, &i, &word);
-                    if (err) {
-                        str_free(&word);
-                        return err;
-                    }
                 } else {
                     str_putc(&word, src[i++]);
                 }
             }
+            if (err) {
+                str_free(&word);
+                break;
+            }
+            int after_heredoc_op = out->len > 0 && (out->items[out->len - 1].type == T_DLESS ||
+                                                    out->items[out->len - 1].type == T_DLESSDASH);
+            int strip = after_heredoc_op && out->items[out->len - 1].type == T_DLESSDASH;
             if ((src[i] == '<' || src[i] == '>') && all_digits(word.data, word.len)) {
                 tokens_push(out, T_IONUMBER, str_take(&word));
             } else {
                 tokens_push(out, T_WORD, str_take(&word));
+                if (after_heredoc_op) {
+                    if (npending == cpending) {
+                        cpending = cpending ? cpending * 2 : 2;
+                        pending = xrealloc(pending, cpending * sizeof *pending);
+                    }
+                    PendingHeredoc *h = &pending[npending++];
+                    h->token = out->len - 1;
+                    h->strip_tabs = strip;
+                    h->delim = unquote_delimiter(out->items[out->len - 1].text, &h->quoted);
+                }
             }
             str_free(&word);
         }
     }
-    tokens_push(out, T_EOF, NULL);
-    return NULL;
+    if (!err && npending) err = xstrdup("unterminated here-document");
+    pending_free(pending, npending);
+    if (!err) tokens_push(out, T_EOF, NULL);
+    return err;
 }

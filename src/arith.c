@@ -26,10 +26,6 @@ static void skip_ws(Arith *a) {
     while (*a->p == ' ' || *a->p == '\t' || *a->p == '\n') a->p++;
 }
 
-static int starts(const Arith *a, const char *op) {
-    return strncmp(a->p, op, strlen(op)) == 0;
-}
-
 static long wrap_add(long x, long y) { return (long)((unsigned long)x + (unsigned long)y); }
 static long wrap_sub(long x, long y) { return (long)((unsigned long)x - (unsigned long)y); }
 static long wrap_mul(long x, long y) { return (long)((unsigned long)x * (unsigned long)y); }

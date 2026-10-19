@@ -387,7 +387,8 @@ static void expand_braced(Ctx *c, const char *inner, int quoted) {
     case '#': {
         int longest = *word == op;
         if (longest) word++;
-        char *pat = sub_pattern(sh, word, quoted);
+        /* Quotes around the whole expansion do not quote the pattern. */
+        char *pat = sub_pattern(sh, word, 0);
         char *r = trim_affix(value, pat, op == '%', longest);
         add_expansion(c, r, quoted);
         xfree(r);

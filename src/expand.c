@@ -354,7 +354,7 @@ static void expand_braced(Ctx *c, const char *inner, int quoted) {
             char *w = sub_string(sh, word, quoted);
             fprintf(stderr, "ember: %s: %s\n", name, *w ? w : "parameter null or not set");
             xfree(w);
-            sh->expand_error = 1;
+            sh->expand_error = 2; /* a failed ${v?} ends a non-interactive shell */
         }
         break;
     }

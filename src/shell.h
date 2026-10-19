@@ -42,7 +42,9 @@ struct Shell {
     int in_subshell;     /* running inside a forked ( ... ) */
     unsigned cmd_seq;    /* interactive commands entered so far */
     unsigned warn_seq;   /* cmd_seq when we last warned about stopped jobs */
-    int expand_error;    /* set by an expansion that must abort the command */
+    int expand_error;    /* set by an expansion that must abort the command: 1 = this command, 2 = also exit a script */
+    int subst_ran;       /* a command substitution ran since this was last cleared */
+    int subst_status;    /* status of the most recent command substitution */
     int noglob;          /* `set -f`: leave pathname patterns alone */
 };
 

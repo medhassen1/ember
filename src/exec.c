@@ -94,12 +94,30 @@ static int parse_fd_word(const char *s) {
     return atoi(s);
 }
 
+/* After an expansion: if it failed, clear the flag, end a non-interactive
+ * shell when the failure was fatal, and return the status to report (0 if the
+ * expansion succeeded). */
+static int take_expand_error(Shell *sh) {
+    int e = sh->expand_error;
+    if (!e) return 0;
+    sh->expand_error = 0;
+    if (e >= 2 && !sh->interactive) {
+        sh->exiting = 1;
+        sh->exit_code = 2;
+    }
+    return e >= 2 ? 2 : 1;
+}
+
 /* Apply one command's redirections in order. `st` records originals so a
  * builtin run in the shell itself can undo them; NULL when in a child. */
 static int apply_redirs(Shell *sh, const Command *cmd, RedirState *st) {
     for (size_t i = 0; i < cmd->nredirs; i++) {
         const Redir *r = &cmd->redirs[i];
         char *target = expand_word_string(sh, r->target);
+        if (take_expand_error(sh)) {
+            xfree(target);
+            return -1;
+        }
         int status = 0;
         save_fd(st, r->fd);
         if (r->kind == R_DUP_IN || r->kind == R_DUP_OUT) {
@@ -277,6 +295,11 @@ static size_t apply_assigns(Shell *sh, const Command *cmd, SavedVar **saved, int
         const char *eq = strchr(raw, '=');
         char *name = xstrndup(raw, (size_t)(eq - raw));
         char *value = expand_word_string(sh, eq + 1);
+        if (sh->expand_error) {
+            xfree(name);
+            xfree(value);
+            break;
+        }
         if (temporary) {
             const char *old = shell_get(sh, name);
             (*saved)[i].name = xstrdup(name);
@@ -408,13 +431,23 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
     expand_words(sh, &raw, &argv_v);
     vec_free_all(&raw);
 
-    int status = 0;
+    int status = take_expand_error(sh);
+    if (status) {
+        vec_free_all(&argv_v);
+        return status;
+    }
     if (argv_v.len == 0) {
-        /* Assignment-only or redirection-only command. */
+        /* Assignment-only or redirection-only command. Its status is that of
+         * the last command substitution it performed, if any. */
         RedirState st = {.n = 0};
+        sh->subst_ran = 0;
         if (apply_redirs(sh, cmd, in_child ? NULL : &st) < 0) status = 1;
         if (!in_child) restore_redirs(&st);
-        if (status == 0) apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+        if (status == 0) {
+            apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+            status = take_expand_error(sh);
+            if (!status && sh->subst_ran) status = sh->subst_status;
+        }
         vec_free_all(&argv_v);
         return status;
     }
@@ -621,6 +654,8 @@ char *command_substitute(Shell *sh, const char *src) {
     }
     close(fds[0]);
     sh->last_status = wait_for(pid);
+    sh->subst_ran = 1;
+    sh->subst_status = sh->last_status;
     while (out.len > 0 && out.data[out.len - 1] == '\n') out.data[--out.len] = '\0';
     char *result = str_take(&out);
     str_free(&out);

@@ -576,6 +576,57 @@ int exec_list(Shell *sh, const List *list) {
 
 /* ---- entry points ------------------------------------------------------- */
 
+char *command_substitute(Shell *sh, const char *src) {
+    int fds[2];
+    if (pipe(fds) < 0) {
+        fprintf(stderr, "ember: pipe: %s\n", strerror(errno));
+        sh->last_status = 1;
+        return xstrdup("");
+    }
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "ember: fork: %s\n", strerror(errno));
+        close(fds[0]);
+        close(fds[1]);
+        sh->last_status = 1;
+        return xstrdup("");
+    }
+    if (pid == 0) {
+        /* Same process group as the shell: the substitution belongs to the
+         * command being run, not to a job of its own. */
+        close(fds[0]);
+        if (fds[1] != STDOUT_FILENO) {
+            dup2(fds[1], STDOUT_FILENO);
+            close(fds[1]);
+        }
+        child_init(sh);
+        int status = exec_string(sh, src);
+        fflush(NULL);
+        _exit(child_code(sh, status) & 0xFF);
+    }
+    close(fds[1]);
+    Str out;
+    str_init(&out);
+    char buf[4096];
+    for (;;) {
+        ssize_t n = read(fds[0], buf, sizeof buf);
+        if (n > 0) {
+            str_putn(&out, buf, (size_t)n);
+        } else if (n < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    close(fds[0]);
+    sh->last_status = wait_for(pid);
+    while (out.len > 0 && out.data[out.len - 1] == '\n') out.data[--out.len] = '\0';
+    char *result = str_take(&out);
+    str_free(&out);
+    return result;
+}
+
 int exec_string(Shell *sh, const char *src) {
     List list;
     list_init(&list);

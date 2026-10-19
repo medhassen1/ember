@@ -26,4 +26,9 @@ int source_needs_more(const char *src);
  * jobs that finished or stopped since the last call. */
 void exec_reap_background(Shell *sh);
 
+/* Run `src` in a forked subshell with its stdout captured. Trailing newlines
+ * are stripped; sets sh->last_status to the command's status. The caller
+ * xfree's the result. */
+char *command_substitute(Shell *sh, const char *src);
+
 #endif

@@ -13,9 +13,10 @@
 - [x] `read`, `shift`, `wait`; pty-driven tests of the line editor; example scripts
 
 ## Day 2 — Job control
-- [ ] Background jobs, `jobs`, `fg`, `bg`, `wait`
-- [ ] Process groups, terminal control, signal handling
-- [ ] Subshells `( ... )` and brace groups
+- [x] Background jobs, `jobs`, `fg`, `bg`, `wait`, `kill`, `disown`
+- [x] Process groups, terminal control, signal handling (SIGINT, SIGTSTP, SIGCHLD, SIGWINCH)
+- [x] Subshells `( ... )` and brace groups
+- [x] Wrapped-line redraw, UTF-8 aware editing, word motion and yank, PS1/PS2 escapes
 
 ## Day 3 — Expansions
 - [ ] Globbing, brace expansion

@@ -237,8 +237,16 @@ static long parse_assign(Arith *a) {
     return parse_ternary(a);
 }
 
+/* expr := assign (',' assign)* ; the value is the last one's */
 static long parse_expr(Arith *a) {
-    return parse_assign(a);
+    long v = parse_assign(a);
+    skip_ws(a);
+    while (!a->err && *a->p == ',') {
+        a->p++;
+        v = parse_assign(a);
+        skip_ws(a);
+    }
+    return v;
 }
 
 int arith_eval(Shell *sh, const char *expr, long *out, char **err) {

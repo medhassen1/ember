@@ -100,7 +100,8 @@ TEST(arith_assignment_operators) {
     CHECK_INT(ev("Y += 3"), 8);
     CHECK_INT(ev("Y *= 2"), 16);
     CHECK_INT(ev("Y <<= 1"), 32);
-    CHECK_INT(ev("Y -= 2, 0") == -888888, 1);
+    CHECK_INT(ev("Y -= 2, Y + 1"), 31);
+    CHECK_STR(shell_get(&g_sh, "Y"), "30");
     CHECK_INT(ev("A = B = 4"), 4);
     CHECK_STR(shell_get(&g_sh, "A"), "4");
     CHECK_STR(shell_get(&g_sh, "B"), "4");

@@ -233,3 +233,50 @@ TEST(parser_next_yields_one_line_at_a_time) {
     CHECK(eof);
     tokens_free(&t);
 }
+
+TEST(parser_heredoc_becomes_a_redirection_with_the_body) {
+    List l;
+    CHECK(parse("cat <<EOF\nhello\nEOF\n", &l));
+    Command *c = l.items[0].pipeline->cmds[0];
+    CHECK_INT(c->nredirs, 1);
+    CHECK_INT(c->redirs[0].kind, R_HEREDOC);
+    CHECK_INT(c->redirs[0].fd, 0);
+    CHECK_STR(c->redirs[0].target, "hello\n");
+    CHECK_INT(c->redirs[0].literal, 0);
+    list_free(&l);
+}
+
+TEST(parser_quoted_delimiter_marks_the_body_literal) {
+    List l;
+    CHECK(parse("cat <<'X'\n$y\nX\n", &l));
+    Command *c = l.items[0].pipeline->cmds[0];
+    CHECK_INT(c->redirs[0].literal, 1);
+    list_free(&l);
+}
+
+TEST(parser_here_string_and_explicit_fd) {
+    List l;
+    CHECK(parse("cat <<< word 3<<EOF\nbody\nEOF\n", &l));
+    Command *c = l.items[0].pipeline->cmds[0];
+    CHECK_INT(c->nredirs, 2);
+    CHECK_INT(c->redirs[0].kind, R_HERESTR);
+    CHECK_INT(c->redirs[0].fd, 0);
+    CHECK_INT(c->redirs[1].kind, R_HEREDOC);
+    CHECK_INT(c->redirs[1].fd, 3);
+    list_free(&l);
+}
+
+TEST(parser_heredoc_followed_by_more_commands) {
+    List l;
+    CHECK(parse("cat <<EOF | wc -l\na\nb\nEOF\necho next\n", &l));
+    CHECK_INT(l.n, 2);
+    CHECK_INT(l.items[0].pipeline->n, 2);
+    list_free(&l);
+}
+
+TEST(parser_heredoc_missing_delimiter_word_is_a_syntax_error) {
+    List l;
+    CHECK(!parse("cat <<\n", &l));
+    CHECK(g_err != NULL);
+    list_free(&l);
+}

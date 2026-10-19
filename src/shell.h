@@ -42,6 +42,8 @@ struct Shell {
     int in_subshell;     /* running inside a forked ( ... ) */
     unsigned cmd_seq;    /* interactive commands entered so far */
     unsigned warn_seq;   /* cmd_seq when we last warned about stopped jobs */
+    int expand_error;    /* set by an expansion that must abort the command */
+    int noglob;          /* `set -f`: leave pathname patterns alone */
 };
 
 /* `envp` seeds exported variables; may be NULL. */

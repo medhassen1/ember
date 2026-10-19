@@ -104,3 +104,43 @@ TEST(token_does_not_leak) {
     xfree(e);
     CHECK_INT(xalloc_live(), before);
 }
+
+TEST(token_command_substitution_stays_in_one_word) {
+    TokenList t;
+    tokens_init(&t);
+    char *err = tokenize("echo $(echo \"a b\" | tr a b) tail", &t);
+    CHECK(err == NULL);
+    CHECK_INT(t.len, 4); /* echo, $(...), tail, EOF */
+    CHECK_STR(t.items[1].text, "$(echo \"a b\" | tr a b)");
+    tokens_free(&t);
+}
+
+TEST(token_backticks_and_braces_stay_in_one_word) {
+    TokenList t;
+    tokens_init(&t);
+    CHECK(tokenize("a`echo x y`b ${v:-a b}c \"$(echo ')')\"", &t) == NULL);
+    CHECK_INT(t.len, 4);
+    CHECK_STR(t.items[0].text, "a`echo x y`b");
+    CHECK_STR(t.items[1].text, "${v:-a b}c");
+    CHECK_STR(t.items[2].text, "\"$(echo ')')\"");
+    tokens_free(&t);
+}
+
+TEST(token_unterminated_substitutions_are_errors) {
+    TokenList t;
+    tokens_init(&t);
+    char *err = tokenize("echo $(oops", &t);
+    CHECK(err != NULL && strstr(err, "unterminated command substitution") != NULL);
+    xfree(err);
+    tokens_free(&t);
+    tokens_init(&t);
+    err = tokenize("echo `oops", &t);
+    CHECK(err != NULL && strstr(err, "backquote") != NULL);
+    xfree(err);
+    tokens_free(&t);
+    tokens_init(&t);
+    err = tokenize("echo ${oops", &t);
+    CHECK(err != NULL && strstr(err, "parameter expansion") != NULL);
+    xfree(err);
+    tokens_free(&t);
+}

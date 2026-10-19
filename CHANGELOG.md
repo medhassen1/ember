@@ -12,3 +12,6 @@
 - Interactive line editor with history, prompt showing cwd and failing status, `~/.emberrc`.
 - `-c`, script-file and piped-stdin modes.
 - 77 unit tests, 149 end-to-end cases, pty-driven editor tests, four example scripts, CI with sanitizers.
+- Job control: process groups, terminal hand-off, `jobs`, `fg`, `bg`, `wait`, `kill`, `disown`, `%n`/`%name` job specs, `$!`, stopped-job exit warning, signal names in job reports.
+- Subshells `( ... )` and brace groups `{ ...; }`; parser rewritten around nested lists.
+- Editor: wrapped-line redraw, window resize handling, UTF-8 aware motion, word motion and kill/yank, PS1/PS2 prompt escapes.

@@ -1,0 +1,1 @@
+ember supports the comma operator in $(( )) (as bash does); dash rejects it with a syntax error

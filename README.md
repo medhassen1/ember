@@ -13,11 +13,15 @@ ember:~$ cat /etc/hostname > /tmp/h; wc -c < /tmp/h
 ember:~$ false || echo "status was $?"
 ```
 
-## Features (day 1)
+## Features
 
 - Quoting: single quotes, double quotes, backslash escapes, `#` comments
 - Operators: `|` `&&` `||` `;` newlines, redirections `> >> < 2> 2>>`, `2>&1`
-- Expansion: `$VAR`, `${VAR}`, `$?`, `$$`, `$#`, `~` and `~/path`
+- Expansion: `$VAR`, `${v:-d}` `${v:=d}` `${v:?m}` `${v:+a}` `${#v}` `${v#p}` `${v%p}`,
+  `$(cmd)` and backticks, `$((arith))`, `{a,b}` and `{1..5}`, `~` and `~user`,
+  `*` `?` `[...]` globbing, IFS field splitting, `"$@"`
+- Here-documents (`<<`, `<<-`, quoted delimiters) and here-strings (`<<<`)
+- Job control (`&`, `jobs`, `fg`, `bg`, `wait`, `kill`), subshells `( )`, groups `{ ; }`
 - Builtins: `cd` (with `cd -` and `OLDPWD`), `pwd`, `echo`, `export`, `unset`,
   `env`, `exit`, `true`, `false`, `type`, `alias`, `unalias`, `history`,
   `source` / `.`, `set`, `shift`, `read`, `wait`, `help`
@@ -28,7 +32,7 @@ ember:~$ false || echo "status was $?"
 
 ```bash
 make            # build ./ember
-make test       # 77 unit tests, 149 end-to-end cases, pty editor tests
+make test       # unit tests, end-to-end cases, pty tests, and the dash conformance corpus
 make debug      # build ./ember with ASan and UBSan
 make test CFLAGS="-O0 -g -fsanitize=address,undefined"   # whole suite, instrumented
 ```
@@ -38,9 +42,9 @@ the optimised and instrumented builds needs no `make clean`.
 
 ## Limitations
 
-Subshells, globbing, command substitution, here-documents, `${v:-d}`,
-`if`/`while`/functions and real job control are not here yet; see the roadmap.
-A line that uses them is rejected with a syntax error rather than misread.
+`if`/`while`/`for`/`case`, functions, `test` and `trap` are not here yet; see
+the roadmap. A line that uses them is rejected with a syntax error rather
+than misread.
 
-See `docs/ARCHITECTURE.md` for how it fits together and `docs/ROADMAP.md`
-for what is next.
+See `docs/ARCHITECTURE.md` for how it fits together, `docs/EXPANSIONS.md` for
+the expansion rules and `docs/ROADMAP.md` for what is next.

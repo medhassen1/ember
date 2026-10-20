@@ -440,6 +440,11 @@ static int bi_help(Shell *sh, int argc, char **argv) {
 static const Builtin g_builtins[] = {
     {":", bi_colon, "do nothing, successfully"},
     {".", bi_source, "run a file in the current shell"},
+    {"break", cmd_break, "leave a loop"},
+    {"continue", cmd_continue, "start the next loop iteration"},
+    {"eval", cmd_eval, "run arguments as a command"},
+    {"local", cmd_local, "make variables local to a function"},
+    {"return", cmd_return, "return from a function or sourced file"},
     {"alias", bi_alias, "define or show aliases"},
     {"bg", cmd_bg, "resume a stopped job in the background"},
     {"cd", bi_cd, "change directory"},
@@ -469,6 +474,15 @@ static const Builtin g_builtins[] = {
 const Builtin *builtin_table(size_t *count) {
     *count = sizeof g_builtins / sizeof g_builtins[0];
     return g_builtins;
+}
+
+int builtin_is_special(const char *name) {
+    static const char *const special[] = {":", ".", "break", "continue", "eval", "exec", "exit", "export",
+                                          "readonly", "return", "set", "shift", "source", "trap", "unset"};
+    for (size_t i = 0; i < sizeof special / sizeof special[0]; i++) {
+        if (strcmp(special[i], name) == 0) return 1;
+    }
+    return 0;
 }
 
 const Builtin *builtin_find(const char *name) {

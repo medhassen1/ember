@@ -19,6 +19,16 @@ int cmd_wait(Shell *sh, int argc, char **argv);
 int cmd_kill(Shell *sh, int argc, char **argv);
 int cmd_disown(Shell *sh, int argc, char **argv);
 
+/* Flow-control builtins live in flow.c. */
+int cmd_break(Shell *sh, int argc, char **argv);
+int cmd_continue(Shell *sh, int argc, char **argv);
+int cmd_return(Shell *sh, int argc, char **argv);
+int cmd_local(Shell *sh, int argc, char **argv);
+int cmd_eval(Shell *sh, int argc, char **argv);
+
+/* True for POSIX special builtins, which functions may not shadow. */
+int builtin_is_special(const char *name);
+
 /* NULL if `name` is not a builtin. */
 const Builtin *builtin_find(const char *name);
 const Builtin *builtin_table(size_t *count);

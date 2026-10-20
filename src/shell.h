@@ -73,6 +73,7 @@ struct Shell {
     int opt_allexport;   /* set -a */
     int opt_pipefail;    /* set -o pipefail */
     int opt_noexec;      /* set -n: parse but do not run (scripts only) */
+    int opt_noclobber;   /* set -C: `>` refuses to overwrite a regular file */
     int errexit_ignore;  /* >0 while running a condition, where -e must not fire */
     Func *funcs;
     size_t nfuncs, cfuncs;
@@ -109,6 +110,10 @@ const Var *shell_var_at(const Shell *sh, size_t sorted_index);
 const char *shell_alias_get(const Shell *sh, const char *name);
 void shell_alias_set(Shell *sh, const char *name, const char *value);
 int shell_alias_unset(Shell *sh, const char *name);
+
+/* ---- shell options (set -e and friends) ---- */
+/* Fill `buf` with the single-letter flags that are on, as in `$-`. */
+void shell_option_flags(const Shell *sh, char *buf, size_t size);
 
 /* ---- functions ---- */
 /* Define or replace a function; takes a new reference to `body`. */

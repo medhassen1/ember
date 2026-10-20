@@ -122,7 +122,7 @@ static int valid_name(const char *s) {
     return 1;
 }
 
-static void print_quoted(const char *v) {
+void print_quoted(const char *v) {
     putchar('"');
     for (; *v; v++) {
         if (*v == '"' || *v == '\\' || *v == '$' || *v == '`') putchar('\\');
@@ -313,30 +313,6 @@ static int bi_history(Shell *sh, int argc, char **argv) {
     return 0;
 }
 
-static int bi_set(Shell *sh, int argc, char **argv) {
-    if (argc == 1) {
-        for (size_t i = 0; i < shell_var_count(sh); i++) {
-            const Var *v = shell_var_at(sh, i);
-            printf("%s=", v->name);
-            print_quoted(v->value);
-            putchar('\n');
-        }
-        return 0;
-    }
-    /* Option flags such as -e or -x are accepted and ignored for now.
-     * Anything after the flags (or after "--") replaces the positional parameters. */
-    int i = 1, dashdash = 0;
-    while (i < argc && argv[i][0] == '-' && argv[i][1]) {
-        if (strcmp(argv[i], "--") == 0) {
-            dashdash = 1;
-            i++;
-            break;
-        }
-        i++;
-    }
-    if (dashdash || i < argc) shell_set_params(sh, argv + i, (size_t)(argc - i));
-    return 0;
-}
 
 /* Read one line from fd 0 a byte at a time so nothing past the newline is consumed. */
 static int bi_read(Shell *sh, int argc, char **argv) {
@@ -480,7 +456,7 @@ static const Builtin g_builtins[] = {
     {"pwd", bi_pwd, "print the working directory"},
     {"shift", bi_shift, "drop positional parameters"},
     {"read", bi_read, "read a line into variables"},
-    {"set", bi_set, "list variables or set positional parameters"},
+    {"set", cmd_set, "set options and positional parameters"},
     {"source", bi_source, "run a file in the current shell"},
     {"test", cmd_test, "evaluate a conditional expression"},
     {"true", bi_true, "succeed"},

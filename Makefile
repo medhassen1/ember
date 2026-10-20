@@ -46,6 +46,7 @@ e2e: ember
 	./tests/e2e.sh ./ember
 	python3 tests/pty_e2e.py ./ember
 	cd tests && python3 pty_jobs.py ../ember
+	cd tests && python3 pty_complete.py ../ember
 
 conformance: ember
 	./tests/conformance.sh ./ember

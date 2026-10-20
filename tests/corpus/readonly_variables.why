@@ -1,0 +1,1 @@
+assigning to or unsetting a read-only variable fails that command and the script continues (as in bash); dash exits the script

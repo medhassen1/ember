@@ -136,6 +136,7 @@ static int bi_export(Shell *sh, int argc, char **argv) {
     if (argc == 1) {
         for (size_t i = 0; i < shell_var_count(sh); i++) {
             const Var *v = shell_var_at(sh, i);
+            if (!v->isset) continue;
             if (!v->exported) continue;
             printf("export %s=", v->name);
             print_quoted(v->value);
@@ -189,6 +190,7 @@ static int bi_env(Shell *sh, int argc, char **argv) {
     (void)argc; (void)argv;
     for (size_t i = 0; i < shell_var_count(sh); i++) {
         const Var *v = shell_var_at(sh, i);
+        if (!v->isset) continue;
         if (v->exported) printf("%s=%s\n", v->name, v->value);
     }
     return 0;

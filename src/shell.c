@@ -13,7 +13,7 @@ static Var *find_var(const Shell *sh, const char *name) {
 
 const char *shell_get(const Shell *sh, const char *name) {
     const Var *v = find_var(sh, name);
-    return v ? v->value : NULL;
+    return v && v->isset ? v->value : NULL;
 }
 
 void shell_set(Shell *sh, const char *name, const char *value) {
@@ -22,6 +22,7 @@ void shell_set(Shell *sh, const char *name, const char *value) {
         char *copy = xstrdup(value);
         xfree(v->value);
         v->value = copy;
+        v->isset = 1;
         return;
     }
     if (sh->nvars == sh->cvars) {
@@ -31,6 +32,7 @@ void shell_set(Shell *sh, const char *name, const char *value) {
     sh->vars[sh->nvars].name = xstrdup(name);
     sh->vars[sh->nvars].value = xstrdup(value);
     sh->vars[sh->nvars].exported = 0;
+    sh->vars[sh->nvars].isset = 1;
     sh->nvars++;
 }
 
@@ -39,6 +41,7 @@ void shell_export(Shell *sh, const char *name) {
     if (!v) {
         shell_set(sh, name, "");
         v = find_var(sh, name);
+        v->isset = 0; /* exported but still unset: not in the environment, not in `set` */
     }
     v->exported = 1;
 }
@@ -61,11 +64,11 @@ int shell_unset(Shell *sh, const char *name) {
 
 char **shell_build_env(const Shell *sh) {
     size_t n = 0;
-    for (size_t i = 0; i < sh->nvars; i++) n += sh->vars[i].exported;
+    for (size_t i = 0; i < sh->nvars; i++) n += sh->vars[i].exported && sh->vars[i].isset;
     char **env = xmalloc((n + 1) * sizeof(char *));
     size_t k = 0;
     for (size_t i = 0; i < sh->nvars; i++) {
-        if (!sh->vars[i].exported) continue;
+        if (!sh->vars[i].exported || !sh->vars[i].isset) continue;
         size_t nl = strlen(sh->vars[i].name), vl = strlen(sh->vars[i].value);
         char *entry = xmalloc(nl + vl + 2);
         memcpy(entry, sh->vars[i].name, nl);

@@ -14,6 +14,7 @@ typedef struct {
     char *name;
     char *value;
     int exported;
+    int isset;     /* 0 for `export NAME` of a variable that has no value yet */
 } Var;
 
 typedef struct {

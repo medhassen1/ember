@@ -62,6 +62,7 @@ int cmd_set(Shell *sh, int argc, char **argv) {
     if (argc == 1) {
         for (size_t i = 0; i < shell_var_count(sh); i++) {
             const Var *v = shell_var_at(sh, i);
+            if (!v->isset) continue;
             printf("%s=", v->name);
             print_quoted(v->value);
             putchar('\n');

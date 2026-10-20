@@ -90,7 +90,10 @@ static void complete_command(Shell *sh, const char *prefix, Vec *out) {
 }
 
 static void complete_variable(Shell *sh, const char *prefix, Vec *out) {
-    for (size_t i = 0; i < shell_var_count(sh); i++) add_if_prefix(out, shell_var_at(sh, i)->name, prefix);
+    for (size_t i = 0; i < shell_var_count(sh); i++) {
+        const Var *v = shell_var_at(sh, i);
+        if (v->isset) add_if_prefix(out, v->name, prefix);
+    }
 }
 
 static void complete_file(Shell *sh, const char *word, Vec *out) {

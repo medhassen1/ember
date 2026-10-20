@@ -8,6 +8,9 @@
 #include "scan.h"
 
 #define MAX_SEQUENCE 100000L
+/* Stop producing words beyond this many: {1..1000}{1..1000}{1..1000} must not
+ * try to build a billion strings. */
+#define MAX_BRACE_WORDS 65536
 
 /* Advance past one quoted, escaped or $-construct unit starting at s[i]. */
 static size_t skip_unit(const char *s, size_t i) {
@@ -151,6 +154,7 @@ static int expand_sequence(const char *inner, Vec *alts) {
 }
 
 void brace_expand(const char *raw, Vec *out) {
+    if (out->len >= MAX_BRACE_WORDS) return;
     size_t i = 0;
     while (raw[i]) {
         if (raw[i] != '{') {

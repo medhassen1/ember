@@ -382,7 +382,7 @@ static size_t apply_assigns(Shell *sh, const Command *cmd, SavedVar **saved, int
             (*saved)[i].was_exported = shell_is_exported(sh, name);
         }
         shell_set(sh, name, value);
-        if (temporary) shell_export(sh, name);
+        if (temporary || sh->opt_allexport) shell_export(sh, name);
         xfree(name);
         xfree(value);
     }
@@ -866,8 +866,13 @@ int exec_list(Shell *sh, const List *list) {
         const ListItem *item = &list->items[i];
         int skip = (prev == OP_AND && status != 0) || (prev == OP_OR && status == 0);
         if (!skip) {
+            /* The left side of && / || and a negated pipeline are being tested,
+             * so `set -e` is off for them and for anything they call. */
+            int tested = item->op == OP_AND || item->op == OP_OR || item->pipeline->negate;
+            if (tested) sh->errexit_ignore++;
             status = item->op == OP_BG ? run_pipeline_bg(sh, item->pipeline)
                                        : run_pipeline_fg(sh, item->pipeline);
+            if (tested) sh->errexit_ignore--;
             sh->last_status = status;
             /* `set -e`: a failing command ends the shell unless its status is
              * being tested (&&, ||, !, a condition) or it runs in the background. */

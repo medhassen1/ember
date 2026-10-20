@@ -39,6 +39,7 @@ void shell_set(Shell *sh, const char *name, const char *value) {
     sh->vars[sh->nvars].value = xstrdup(value);
     sh->vars[sh->nvars].exported = 0;
     sh->vars[sh->nvars].isset = 1;
+    sh->vars[sh->nvars].readonly = 0;
     sh->nvars++;
 }
 

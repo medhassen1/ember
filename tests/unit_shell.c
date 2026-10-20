@@ -41,11 +41,19 @@ TEST(shell_build_env_only_includes_exported) {
     for (size_t i = 0; env[i]; i++) {
         if (strcmp(env[i], "VISIBLE=yes") == 0) saw_visible = 1;
         if (strncmp(env[i], "LOCAL=", 6) == 0) saw_local = 1;
-        if (strcmp(env[i], "NEWLY=") == 0) saw_newly = 1;
+        if (strncmp(env[i], "NEWLY", 5) == 0) saw_newly = 1;
     }
     CHECK(saw_visible);
     CHECK(!saw_local);
-    CHECK(saw_newly);
+    CHECK(!saw_newly); /* exported but never given a value: not in the environment */
+    shell_set(&sh, "NEWLY", "now");
+    shell_free_env(env);
+    env = shell_build_env(&sh);
+    saw_newly = 0;
+    for (size_t i = 0; env[i]; i++) {
+        if (strcmp(env[i], "NEWLY=now") == 0) saw_newly = 1;
+    }
+    CHECK(saw_newly); /* the export flag survives the first assignment */
     shell_free_env(env);
     shell_free(&sh);
 }

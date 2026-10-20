@@ -19,10 +19,11 @@
 - [x] Wrapped-line redraw, UTF-8 aware editing, word motion and yank, PS1/PS2 escapes
 
 ## Day 3 — Expansions
-- [ ] Globbing, brace expansion
-- [ ] Command substitution `$( )` and backticks
-- [ ] Here-documents and here-strings
-- [ ] Parameter expansion operators `${v:-d}`, `${#v}`
+- [x] Globbing, brace expansion
+- [x] Command substitution `$( )` and backticks, arithmetic `$(( ))`
+- [x] Here-documents and here-strings
+- [x] Parameter expansion operators `${v:-d}`, `${#v}`, `${v#p}`, `${v%p}`; IFS splitting rules; `"$@"`
+- [x] Conformance corpus run against dash (`tests/conformance.sh`)
 
 ## Day 4 — Scripting
 - [ ] `if` / `while` / `until` / `for` / `case`

@@ -1,4 +1,5 @@
 #include "builtins.h"
+#include "trap.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -459,6 +460,7 @@ static const Builtin g_builtins[] = {
     {"set", cmd_set, "set options and positional parameters"},
     {"source", bi_source, "run a file in the current shell"},
     {"test", cmd_test, "evaluate a conditional expression"},
+    {"trap", cmd_trap, "run commands when signals arrive"},
     {"true", bi_true, "succeed"},
     {"type", bi_type, "describe how a name would be run"},
     {"unalias", bi_unalias, "remove aliases"},

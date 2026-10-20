@@ -5,6 +5,7 @@
 
 #include <termios.h>
 
+#include "ast.h"
 #include "history.h"
 #include "jobs.h"
 #include "util.h"
@@ -19,6 +20,26 @@ typedef struct {
     char *name;
     char *value;
 } Alias;
+
+/* A shell function: its name and the compound command run when it is called. */
+typedef struct {
+    char *name;
+    Command *body; /* reference counted; shared with the AST that defined it */
+} Func;
+
+/* What `local` must undo when a function call ends. */
+typedef struct {
+    char *name;
+    char *old;       /* previous value, valid when was_set */
+    int was_set;
+    int was_exported;
+} LocalSave;
+
+/* One active function call. */
+typedef struct {
+    LocalSave *saves;
+    size_t n, cap;
+} Frame;
 
 struct Shell {
     Var *vars;
@@ -46,6 +67,25 @@ struct Shell {
     int subst_ran;       /* a command substitution ran since this was last cleared */
     int subst_status;    /* status of the most recent command substitution */
     int noglob;          /* `set -f`: leave pathname patterns alone */
+    int opt_errexit;     /* set -e */
+    int opt_nounset;     /* set -u */
+    int opt_xtrace;      /* set -x */
+    int opt_allexport;   /* set -a */
+    int opt_pipefail;    /* set -o pipefail */
+    int opt_noexec;      /* set -n: parse but do not run (scripts only) */
+    int errexit_ignore;  /* >0 while running a condition, where -e must not fire */
+    Func *funcs;
+    size_t nfuncs, cfuncs;
+    Frame *frames;       /* active function calls, innermost last */
+    size_t nframes, cframes;
+    int loop_depth;      /* loops currently being executed */
+    int brk;             /* pending `break N` levels still to unwind */
+    int cont;            /* pending `continue N` levels still to unwind */
+    int returning;       /* a `return` is unwinding to the function boundary */
+    int return_status;
+    int source_depth;    /* nested `.` / source invocations (where return is legal) */
+    char *traps[65];     /* trap commands by signal number; [0] is EXIT. NULL = default, "" = ignore */
+    int optind_sub;      /* getopts: position inside a grouped option like -abc */
 };
 
 /* `envp` seeds exported variables; may be NULL. */
@@ -69,6 +109,19 @@ const Var *shell_var_at(const Shell *sh, size_t sorted_index);
 const char *shell_alias_get(const Shell *sh, const char *name);
 void shell_alias_set(Shell *sh, const char *name, const char *value);
 int shell_alias_unset(Shell *sh, const char *name);
+
+/* ---- functions ---- */
+/* Define or replace a function; takes a new reference to `body`. */
+void shell_func_set(Shell *sh, const char *name, Command *body);
+const Func *shell_func_get(const Shell *sh, const char *name);
+int shell_func_unset(Shell *sh, const char *name);
+
+/* ---- function call frames and `local` ---- */
+void shell_frame_push(Shell *sh);
+/* Restore every variable the frame localised, then drop it. */
+void shell_frame_pop(Shell *sh);
+/* Make `name` local to the current function (a no-op if it already is). */
+void shell_local_declare(Shell *sh, const char *name);
 
 /* ---- positional parameters ---- */
 void shell_set_params(Shell *sh, char *const *argv, size_t argc);

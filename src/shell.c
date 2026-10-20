@@ -170,7 +170,103 @@ void shell_init(Shell *sh, char **envp, const char *name) {
     if (!shell_get(sh, "IFS")) shell_set(sh, "IFS", " \t\n");
 }
 
+/* ---- functions ------------------------------------------------------------ */
+
+static Func *find_func(const Shell *sh, const char *name) {
+    for (size_t i = 0; i < sh->nfuncs; i++) {
+        if (strcmp(sh->funcs[i].name, name) == 0) return &sh->funcs[i];
+    }
+    return NULL;
+}
+
+void shell_func_set(Shell *sh, const char *name, Command *body) {
+    Func *f = find_func(sh, name);
+    if (f) {
+        Command *old = f->body;
+        f->body = command_ref(body);
+        command_free(old);
+        return;
+    }
+    if (sh->nfuncs == sh->cfuncs) {
+        sh->cfuncs = sh->cfuncs ? sh->cfuncs * 2 : 8;
+        sh->funcs = xrealloc(sh->funcs, sh->cfuncs * sizeof *sh->funcs);
+    }
+    sh->funcs[sh->nfuncs].name = xstrdup(name);
+    sh->funcs[sh->nfuncs].body = command_ref(body);
+    sh->nfuncs++;
+}
+
+const Func *shell_func_get(const Shell *sh, const char *name) {
+    return find_func(sh, name);
+}
+
+int shell_func_unset(Shell *sh, const char *name) {
+    Func *f = find_func(sh, name);
+    if (!f) return 0;
+    xfree(f->name);
+    command_free(f->body);
+    size_t idx = (size_t)(f - sh->funcs);
+    memmove(f, f + 1, (sh->nfuncs - idx - 1) * sizeof *f);
+    sh->nfuncs--;
+    return 1;
+}
+
+/* ---- function frames and `local` ------------------------------------------------ */
+
+void shell_frame_push(Shell *sh) {
+    if (sh->nframes == sh->cframes) {
+        sh->cframes = sh->cframes ? sh->cframes * 2 : 8;
+        sh->frames = xrealloc(sh->frames, sh->cframes * sizeof *sh->frames);
+    }
+    memset(&sh->frames[sh->nframes], 0, sizeof sh->frames[0]);
+    sh->nframes++;
+}
+
+void shell_frame_pop(Shell *sh) {
+    if (sh->nframes == 0) return;
+    Frame *f = &sh->frames[sh->nframes - 1];
+    for (size_t i = f->n; i-- > 0;) {
+        LocalSave *s = &f->saves[i];
+        if (s->was_set) {
+            shell_set(sh, s->name, s->old);
+            if (s->was_exported) shell_export(sh, s->name);
+        } else {
+            shell_unset(sh, s->name);
+        }
+        xfree(s->name);
+        xfree(s->old);
+    }
+    xfree(f->saves);
+    sh->nframes--;
+}
+
+void shell_local_declare(Shell *sh, const char *name) {
+    if (sh->nframes == 0) return;
+    Frame *f = &sh->frames[sh->nframes - 1];
+    for (size_t i = 0; i < f->n; i++) {
+        if (strcmp(f->saves[i].name, name) == 0) return;
+    }
+    if (f->n == f->cap) {
+        f->cap = f->cap ? f->cap * 2 : 4;
+        f->saves = xrealloc(f->saves, f->cap * sizeof *f->saves);
+    }
+    LocalSave *s = &f->saves[f->n++];
+    const char *old = shell_get(sh, name);
+    s->name = xstrdup(name);
+    s->was_set = old != NULL;
+    s->old = old ? xstrdup(old) : NULL;
+    s->was_exported = shell_is_exported(sh, name);
+}
+
 void shell_free(Shell *sh) {
+    while (sh->nframes) shell_frame_pop(sh);
+    xfree(sh->frames);
+    for (size_t i = 0; i < sh->nfuncs; i++) {
+        xfree(sh->funcs[i].name);
+        command_free(sh->funcs[i].body);
+    }
+    xfree(sh->funcs);
+    for (size_t i = 0; i < 65; i++) xfree(sh->traps[i]);
     for (size_t i = 0; i < sh->nvars; i++) {
         xfree(sh->vars[i].name);
         xfree(sh->vars[i].value);

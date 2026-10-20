@@ -1,0 +1,164 @@
+.TH EMBER 1 "October 2026" "ember 0.1.0" "User Commands"
+.SH NAME
+ember \- a small POSIX-style command interpreter
+.SH SYNOPSIS
+.B ember
+.RB [ \-c
+.IR command " [" name " [" argument ...]]]
+.br
+.B ember
+.I script
+.RI [ argument ...]
+.br
+.B ember
+.RB [ \-\-version | \-\-help ]
+.SH DESCRIPTION
+.B ember
+reads commands from the terminal, from a script file, from standard input
+or from a
+.B \-c
+string, and runs them.
+Its syntax and behaviour follow POSIX
+.BR sh (1)
+closely; deliberate differences are listed under
+.BR "BASH-COMPATIBLE EXTENSIONS" .
+.PP
+With no arguments, and when standard input is a terminal, ember is interactive:
+it prints a prompt, offers a line editor with history, completion and job
+control, and reads
+.B ~/.emberrc
+at startup.
+.SH LANGUAGE
+.SS Quoting
+A backslash quotes the next character, single quotes quote everything between
+them, and double quotes allow
+.BR $ ,
+backquote and backslash to keep their meaning.
+.SS Commands
+Simple commands, pipelines
+.RB ( | ,
+optionally negated with
+.BR ! ),
+lists
+.RB ( ;
+.BR & " " && " " || ),
+subshells
+.RB ( "( list )" ),
+groups
+.RB ( "{ list; }" ),
+and the compound commands
+.BR if / elif / else / fi ,
+.BR while / until / do / done ,
+.BR "for name [in words]" ,
+.B case
+and function definitions
+.RB ( "name() compound" ).
+.SS Redirections
+.B < > >> >| <& >& << <<- <<<
+with optional file descriptor numbers.
+A quoted here-document delimiter disables expansion in the body;
+.B <<\-
+strips leading tabs.
+.SS Expansions
+In order: brace expansion, tilde expansion, parameter expansion
+.RB ( ${v:\-d} ,
+.BR ${v:=d} ,
+.BR ${v:?m} ,
+.BR ${v:+a} ,
+.BR ${#v} ,
+.BR ${v#p} ,
+.BR ${v%p} ),
+command substitution
+.RB ( $(cmd)
+and backquotes), arithmetic expansion
+.RB ( $((expr)) ),
+field splitting by
+.BR IFS ,
+pathname expansion and quote removal.
+.SS Arithmetic
+64-bit signed integers with the C operators, including
+.BR ?: ,
+assignment operators and the comma operator.
+.SH BUILTINS
+.TP
+.B : . source alias unalias bg fg jobs kill disown wait break continue
+.TQ
+.B cd command echo env eval exec exit export false getopts help history
+.TQ
+.B local printf pwd read readonly return set shift test [ trap true type
+.TQ
+.B ulimit umask unset
+Run
+.B help
+for a one-line summary of each.
+.SH OPTIONS
+.B set
+accepts the single-letter forms and
+.B \-o
+names:
+.B \-a
+allexport,
+.B \-C
+noclobber,
+.B \-e
+errexit,
+.B \-f
+noglob,
+.B \-n
+noexec,
+.B \-u
+nounset,
+.B \-x
+xtrace, and
+.B pipefail
+(accepted for compatibility; it does not change pipeline status yet).
+.SH JOB CONTROL
+When interactive with a controlling terminal, each pipeline runs as a process
+group.
+.B Ctrl\-Z
+stops the foreground job,
+.B bg
+and
+.B fg
+resume it, and
+.B jobs
+lists them. Job specifications are
+.BR %n ,
+.BR %% ,
+.BR %+ ,
+.BR %\- ,
+.BR %string .
+.SH LINE EDITING
+Arrow keys, Home/End, Ctrl\-A/E/B/F, Alt\-B/F, Ctrl\-K/U/W/Y, Ctrl\-T,
+Ctrl\-L, Tab (completion of commands, files and variables), and Ctrl\-R
+(incremental reverse history search).
+.SH BASH-COMPATIBLE EXTENSIONS
+Brace expansion; here-strings; the comma operator and variable-valued
+expressions in arithmetic;
+.B [^...]
+negating a bracket expression;
+.B ${#@}
+as a parameter count;
+.B local
+and
+.BR "unset \-f" ;
+.B echo \-e
+(and no backslash escapes without it); failed assignments to
+read-only variables, a too-large
+.BR shift ,
+and a top-level
+.B return
+being errors that do not end the script.
+.SH EXIT STATUS
+The status of the last command; 126 if a command is found but cannot be
+executed, 127 if it is not found, 128+n if killed by signal n, and 2 for syntax errors.
+.SH FILES
+.TP
+.B ~/.emberrc
+Read by an interactive shell at startup.
+.SH SEE ALSO
+.BR sh (1),
+.BR dash (1),
+.BR bash (1)
+.SH AUTHOR
+Mohamed Zeyadne

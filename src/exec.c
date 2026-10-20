@@ -1029,19 +1029,48 @@ char *command_substitute(Shell *sh, const char *src) {
 }
 
 int exec_string(Shell *sh, const char *src) {
-    List list;
-    list_init(&list);
-    char *perr = parse_source(src, &list);
-    if (perr) {
-        fprintf(stderr, "ember: %s\n", perr);
-        xfree(perr);
-        list_free(&list);
+    TokenList toks;
+    tokens_init(&toks);
+    char *terr = tokenize(src, &toks);
+    if (terr) {
+        fprintf(stderr, "ember: %s\n", terr);
+        xfree(terr);
+        tokens_free(&toks);
         sh->last_status = 2;
         return 2;
     }
-    int status = exec_list(sh, &list);
-    list_free(&list);
-    sh->last_status = status;
+    /* Parse and run one logical line at a time, so commands before a syntax
+     * error still run and a function defined early can be used later. */
+    Parser parser;
+    parser_init(&parser, &toks);
+    int status = sh->last_status;
+    while (!sh->exiting && !sh->returning) {
+        List list;
+        list_init(&list);
+        int eof = 0;
+        char *perr = parser_next(&parser, &list, &eof);
+        if (perr) {
+            fprintf(stderr, "ember: %s\n", perr);
+            xfree(perr);
+            list_free(&list);
+            status = 2;
+            sh->last_status = 2;
+            if (!sh->interactive) {
+                sh->exiting = 1;
+                sh->exit_code = 2;
+            }
+            break;
+        }
+        if (eof) {
+            list_free(&list);
+            break;
+        }
+        if (!sh->opt_noexec || sh->interactive) status = exec_list(sh, &list);
+        list_free(&list);
+        sh->last_status = status;
+        if (trap_pending) trap_run_pending(sh);
+    }
+    tokens_free(&toks);
     return status;
 }
 

@@ -422,6 +422,7 @@ static int exec_with_assigns(Shell *sh, const Command *cmd, char **argv) {
 }
 
 static int run_command(Shell *sh, const Command *cmd, int in_child);
+static int call_function(Shell *sh, const Func *fn, int argc, char **argv);
 
 /* ---- processes ------------------------------------------------------------- */
 
@@ -494,6 +495,28 @@ static int run_forked_fg(Shell *sh, const Command *cmd, char **argv) {
     return status;
 }
 
+/* `set -x`: show a command as it is about to run, quoting words that need it. */
+static void trace_command(const Shell *sh, char *const *argv) {
+    const char *ps4 = shell_get(sh, "PS4");
+    fputs(ps4 ? ps4 : "+ ", stderr);
+    for (size_t i = 0; argv[i]; i++) {
+        const char *w = argv[i];
+        int plain = *w != '\0' && strpbrk(w, " \t\n'\"\\$`*?[]{}()<>|&;#~!") == NULL;
+        if (i) fputc(' ', stderr);
+        if (plain) {
+            fputs(w, stderr);
+        } else {
+            fputc('\'', stderr);
+            for (; *w; w++) {
+                if (*w == '\'') fputs("'\\''", stderr);
+                else fputc(*w, stderr);
+            }
+            fputc('\'', stderr);
+        }
+    }
+    fputc('\n', stderr);
+}
+
 /* Run one simple command. When `in_child` the process is already a forked
  * child (pipeline stage or background job) and external programs are exec'd
  * directly instead of forking again. */
@@ -529,13 +552,17 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
 
     char **argv = vec_to_argv(&argv_v);
     int argc = (int)argv_v.len;
+    if (sh->opt_xtrace) trace_command(sh, argv);
     const Builtin *builtin = builtin_find(argv[0]);
+    /* Special builtins cannot be shadowed; functions shadow the others. */
+    const Func *fn = builtin && builtin_is_special(builtin->name) ? NULL : shell_func_get(sh, argv[0]);
 
-    if (builtin) {
+    if (builtin || fn) {
         SavedVar *saved;
         size_t nsaved = apply_assigns(sh, cmd, &saved, 1);
         RedirState st = {.n = 0};
         if (apply_redirs(sh, cmd, &st) < 0) status = 1;
+        else if (fn) status = call_function(sh, fn, argc, argv);
         else status = builtin_run(builtin, sh, argc, argv);
         fflush(stdout);
         restore_redirs(&st);
@@ -554,6 +581,164 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
     return status;
 }
 
+
+
+/* ---- compound commands -------------------------------------------------------- */
+
+/* Run a condition list: `set -e` must not fire inside it. */
+static int exec_cond(Shell *sh, const List *l) {
+    sh->errexit_ignore++;
+    int st = exec_list(sh, l);
+    sh->errexit_ignore--;
+    return st;
+}
+
+/* True while something is unwinding the current list (exit, return, break, continue). */
+static int unwinding(const Shell *sh) {
+    return sh->exiting || sh->returning || sh->brk > 0 || sh->cont > 0;
+}
+
+/* After one loop iteration: returns 1 if the loop must stop. */
+static int loop_should_stop(Shell *sh) {
+    if (sh->exiting || sh->returning) return 1;
+    if (sh->brk > 0) {
+        sh->brk--;
+        return 1;
+    }
+    if (sh->cont > 0) {
+        sh->cont--;
+        if (sh->cont > 0) return 1; /* continue an enclosing loop */
+    }
+    return 0;
+}
+
+static int run_if(Shell *sh, const Command *cmd) {
+    size_t i = 0;
+    for (; i + 1 < cmd->nlists; i += 2) {
+        int st = exec_cond(sh, cmd->lists[i]);
+        if (unwinding(sh)) return st;
+        if (st == 0) return exec_list(sh, cmd->lists[i + 1]);
+    }
+    if (i < cmd->nlists) return exec_list(sh, cmd->lists[i]); /* else branch */
+    return 0;
+}
+
+static int run_while(Shell *sh, const Command *cmd) {
+    int status = 0;
+    sh->loop_depth++;
+    for (;;) {
+        int c = exec_cond(sh, cmd->lists[0]);
+        if (unwinding(sh)) {
+            if (loop_should_stop(sh)) break;
+            continue;
+        }
+        int proceed = cmd->flag ? c != 0 : c == 0;
+        if (!proceed) break;
+        status = exec_list(sh, cmd->lists[1]);
+        if (loop_should_stop(sh)) break;
+    }
+    sh->loop_depth--;
+    return status;
+}
+
+static int run_for(Shell *sh, const Command *cmd) {
+    Vec items;
+    vec_init(&items);
+    if (cmd->flag) {
+        expand_words(sh, &cmd->words, &items);
+    } else {
+        for (size_t i = 0; i < sh->params.len; i++) vec_push(&items, xstrdup(sh->params.items[i]));
+    }
+    int fail = take_expand_error(sh);
+    if (fail) {
+        vec_free_all(&items);
+        return fail;
+    }
+    int status = 0;
+    sh->loop_depth++;
+    for (size_t i = 0; i < items.len; i++) {
+        shell_set(sh, cmd->name, items.items[i]);
+        status = exec_list(sh, cmd->lists[0]);
+        if (loop_should_stop(sh)) break;
+    }
+    sh->loop_depth--;
+    vec_free_all(&items);
+    return status;
+}
+
+static int run_case(Shell *sh, const Command *cmd) {
+    char *subject = expand_word_string(sh, cmd->words.items[0]);
+    int fail = take_expand_error(sh);
+    if (fail) {
+        xfree(subject);
+        return fail;
+    }
+    int status = 0;
+    for (size_t i = 0; i < cmd->nclauses; i++) {
+        const CaseClause *cl = &cmd->clauses[i];
+        int matched = 0;
+        for (size_t k = 0; k < cl->patterns.len && !matched; k++) {
+            char *pat = expand_word_pattern(sh, cl->patterns.items[k]);
+            matched = pattern_match(pat, subject);
+            xfree(pat);
+        }
+        if (matched) {
+            status = exec_list(sh, cl->body);
+            break;
+        }
+    }
+    xfree(subject);
+    return status;
+}
+
+#define MAX_FUNCTION_DEPTH 500
+
+static int call_function(Shell *sh, const Func *fn, int argc, char **argv) {
+    if (sh->nframes >= MAX_FUNCTION_DEPTH) {
+        fprintf(stderr, "ember: %s: function nesting too deep\n", argv[0]);
+        return 1;
+    }
+    Command *body = command_ref(fn->body); /* the function may redefine itself */
+    Vec old_params = sh->params;
+    vec_init(&sh->params);
+    for (int i = 1; i < argc; i++) vec_push(&sh->params, xstrdup(argv[i]));
+    shell_frame_push(sh);
+    int saved_loops = sh->loop_depth;
+    sh->loop_depth = 0;
+    int status = run_command(sh, body, 0);
+    if (sh->returning) {
+        status = sh->return_status;
+        sh->returning = 0;
+    }
+    sh->brk = sh->cont = 0;
+    sh->loop_depth = saved_loops;
+    shell_frame_pop(sh);
+    vec_free_all(&sh->params);
+    sh->params = old_params;
+    command_free(body);
+    return status;
+}
+
+/* Run a compound command other than a subshell, honouring its redirections. */
+static int run_compound(Shell *sh, const Command *cmd, int in_child) {
+    RedirState st = {.n = 0};
+    if (apply_redirs(sh, cmd, in_child ? NULL : &st) < 0) {
+        if (!in_child) restore_redirs(&st);
+        return 1;
+    }
+    int status = 0;
+    switch (cmd->kind) {
+    case C_GROUP: status = exec_list(sh, cmd->body); break;
+    case C_IF: status = run_if(sh, cmd); break;
+    case C_WHILE: status = run_while(sh, cmd); break;
+    case C_FOR: status = run_for(sh, cmd); break;
+    case C_CASE: status = run_case(sh, cmd); break;
+    default: break;
+    }
+    fflush(stdout);
+    if (!in_child) restore_redirs(&st);
+    return status;
+}
 
 /* Compound command run inside the current process (or an already-forked child). */
 static int run_group(Shell *sh, const Command *cmd, int in_child) {
@@ -574,6 +759,14 @@ static int run_command(Shell *sh, const Command *cmd, int in_child) {
         return in_child ? run_subshell_body(sh, cmd) : run_forked_fg(sh, cmd, NULL);
     case C_GROUP:
         return run_group(sh, cmd, in_child);
+    case C_IF:
+    case C_WHILE:
+    case C_FOR:
+    case C_CASE:
+        return run_compound(sh, cmd, in_child);
+    case C_FUNCDEF:
+        shell_func_set(sh, cmd->name, cmd->fn_body);
+        return 0;
     case C_SIMPLE:
         break;
     }
@@ -669,13 +862,21 @@ void exec_reap_background(Shell *sh) {
 int exec_list(Shell *sh, const List *list) {
     int status = sh->last_status;
     ListOp prev = OP_SEQ;
-    for (size_t i = 0; i < list->n && !sh->exiting; i++) {
+    for (size_t i = 0; i < list->n && !unwinding(sh); i++) {
         const ListItem *item = &list->items[i];
         int skip = (prev == OP_AND && status != 0) || (prev == OP_OR && status == 0);
         if (!skip) {
             status = item->op == OP_BG ? run_pipeline_bg(sh, item->pipeline)
                                        : run_pipeline_fg(sh, item->pipeline);
             sh->last_status = status;
+            /* `set -e`: a failing command ends the shell unless its status is
+             * being tested (&&, ||, !, a condition) or it runs in the background. */
+            if (status != 0 && sh->opt_errexit && sh->errexit_ignore == 0 &&
+                item->op != OP_AND && item->op != OP_OR && item->op != OP_BG &&
+                !item->pipeline->negate && !sh->exiting) {
+                sh->exiting = 1;
+                sh->exit_code = status;
+            }
         }
         prev = item->op;
     }

@@ -26,11 +26,22 @@
 - [x] Conformance corpus run against dash (`tests/conformance.sh`)
 
 ## Day 4 — Scripting
-- [ ] `if` / `while` / `until` / `for` / `case`
-- [ ] Functions, `local`, `return`, positional parameters, `shift`
-- [ ] `test` / `[` builtin, tab completion
+- [x] `if` / `elif` / `else`, `while` / `until`, `for`, `case`, `break` / `continue` with levels
+- [x] Functions with `local`, `return`, positional parameters, `shift`, `eval`, `unset -f`
+- [x] `test` / `[` with the POSIX argument-count rules
+- [x] `set -e -u -x -f -a -C -n` and `-o` names, `$-`, `>|`
+- [x] `trap` (signals and EXIT), `getopts`, `readonly`, exported-but-unset variables
+- [x] Statement-by-statement script execution
+- [x] Tab completion (commands, files, variables), Ctrl-R incremental history search, `~/.emberrc`
 
-## Day 5 — Polish
-- [ ] POSIX conformance sweep, error message review
-- [ ] Fuzzing the tokenizer and parser
-- [ ] Documentation and release
+## Day 5 — Polish and release
+- [x] `printf`, `command -v/-V`, `exec` (replace and permanent redirection), `umask`, `ulimit`
+- [x] Conformance corpus: 179 scripts diffed against dash; 10 documented deliberate differences
+- [x] Seeded in-process fuzzers (tokenizer, parser, arithmetic, brace and parameter expansion) and a process-level fuzzer; fixed what they found
+- [x] Manual page, scripting guide, expansion rules, architecture notes, README
+- [x] CI: gcc and clang, ASan/UBSan, `-Werror`, fuzz
+- [x] Error messages use one `ember: context: message` style. They are not byte-for-byte
+      those of dash or bash, so the conformance runner compares stdout and status only
+- [ ] Not done: `set -o pipefail` semantics, `${v/pat/rep}`, arrays, `[[ ]]`, process substitution
+
+Released as 0.1.0.

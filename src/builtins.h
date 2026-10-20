@@ -25,6 +25,7 @@ int cmd_continue(Shell *sh, int argc, char **argv);
 int cmd_return(Shell *sh, int argc, char **argv);
 int cmd_local(Shell *sh, int argc, char **argv);
 int cmd_eval(Shell *sh, int argc, char **argv);
+int cmd_printf(Shell *sh, int argc, char **argv);
 int cmd_getopts(Shell *sh, int argc, char **argv);
 int cmd_set(Shell *sh, int argc, char **argv); /* shopts.c */
 void print_quoted(const char *s);        /* builtins.c */

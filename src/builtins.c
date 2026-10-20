@@ -457,6 +457,7 @@ static const Builtin g_builtins[] = {
     {"history", bi_history, "show command history"},
     {"jobs", cmd_jobs, "list jobs"},
     {"kill", cmd_kill, "send a signal to a process or job"},
+    {"printf", cmd_printf, "format and print data"},
     {"pwd", bi_pwd, "print the working directory"},
     {"shift", bi_shift, "drop positional parameters"},
     {"read", bi_read, "read a line into variables"},

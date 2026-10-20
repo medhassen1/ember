@@ -3,18 +3,23 @@
 ```
  input line / script
         │
-   tokenize()        token.c      raw words (quotes kept), operators
+   tokenize()        token.c      raw words (quotes kept), operators, here-doc bodies
         │
-   parse_tokens()    parser.c     List → Pipeline → Command  (ast.h)
+   parser_next()     parser.c     one logical line → List → Pipeline → Command  (ast.h)
         │
-   exec_list()       exec.c       &&  ||  ;  &   short-circuit walk
+   exec_list()       exec.c       &&  ||  ;  &   short-circuit walk, set -e, traps
         │
-   run_pipeline_fg() exec.c       fork per stage, pipe() between them
+   run_pipeline_fg() exec.c       fork per stage, pipe() between them, jobs
         │
-   run_command()     exec.c       alias → expand → redirect → builtin | exec
+   run_command()     exec.c       simple | ( ) | { } | if | while | for | case | funcdef
         │
-   expand_words()    expand.c     $VAR ~ quotes IFS-splitting
+   run_simple()      exec.c       alias → expand → redirect → function | builtin | exec
+        │
+   expand_words()    expand.c     brace ~ $ $( ) $(( )) IFS-split glob quote-removal
 ```
+
+Scripts are parsed and run one logical line at a time, so statements before a
+syntax error execute and functions defined early exist for later lines.
 
 ## Why the tokenizer keeps quotes
 
@@ -28,7 +33,7 @@ the parser never needs to understand quoting.
 
 | type       | meaning                                               |
 | ---------- | ----------------------------------------------------- |
-| `Command`  | leading `NAME=value` words, argv words, redirections  |
+| `Command`  | a `CmdKind` (simple, subshell, group, if, while, for, case, function definition) with words, assignments, redirections and nested `List`s |
 | `Pipeline` | one or more commands joined by `|`, optional `!`      |
 | `List`     | pipelines each tagged with the operator that follows  |
 
@@ -52,9 +57,19 @@ items leave the status untouched.
   The status is that of the last stage.
 - **Prefix assignments** (`FOO=1 cmd`) are exported only to that command.
   For builtins they are applied and restored around the call.
-- **Background** (`cmd &`) forks a child that runs the pipeline with stdin
-  from `/dev/null`; finished children are reaped before each prompt.
-  Real job control comes on day 2.
+- **Background and jobs** (`cmd &`, Ctrl-Z) put each pipeline in its own
+  process group; `jobs.c` tracks them, hands the terminal to the foreground
+  group and reports state changes before each prompt.
+- **Compound commands** run in the shell process (`run_compound`). Loop
+  control is a pair of counters (`brk`, `cont`) that `exec_list` checks between
+  commands and loops consume; `return` sets a flag that the function-call
+  boundary clears. `set -e` is suppressed through a counter that conditions,
+  `&&`/`||` left sides and `!` pipelines raise while they run.
+- **Functions** live in a table of reference-counted `Command` bodies. A call
+  swaps in new positional parameters and pushes a `Frame` that remembers
+  variables made `local`; popping the frame restores them.
+- **`exec`** is intercepted in `run_simple`: with no command its redirections
+  are applied permanently, otherwise the process image is replaced.
 
 ## Memory
 
@@ -65,11 +80,13 @@ tools; the debug build adds AddressSanitizer and UBSan on top.
 
 ## Line editor
 
-`linebuf.c` is a plain data structure (text plus cursor with insert, delete
-and kill operations) and is unit-tested directly. `lineedit.c` wraps it with
-termios raw mode, escape-sequence decoding and history browsing, and redraws
-the whole line after every key. Limitations: bytes, not Unicode characters;
-lines longer than the terminal width are not redrawn correctly.
+`linebuf.c` is a plain data structure (text plus cursor with insert, delete,
+kill and replace operations) and is unit-tested directly; `layout.c` computes
+wrapped-line geometry as pure arithmetic; `complete.c` and
+`history_search_back` are pure functions. `lineedit.c` ties them to termios raw
+mode, escape-sequence decoding, Tab completion, Ctrl-R search and a full redraw
+after every key. The pseudo-terminal tests in `tests/pty_*.py` drive it for
+real.
 
 ## Expansion
 
@@ -89,8 +106,32 @@ delimiter's word token. The parser turns that into a redirection whose target
 is the body; the executor expands it (unless the delimiter was quoted) and
 supplies it on a pipe or an unlinked temporary file.
 
-## Known gaps (see the roadmap)
+## Other modules
 
-No `if`/`while`/`for`/`case`, no functions, no `test`, no `trap`. A script is
-parsed as a whole before it runs, so a syntax error anywhere prevents any of it
-from executing.
+| File | Role |
+| --- | --- |
+| `shell.c` | variables (with export/readonly/unset states), aliases, functions, call frames |
+| `shopts.c` | `set` and the option table; `$-` |
+| `trap.c` | `trap`, signal flag handling, EXIT traps |
+| `flow.c` | `break` `continue` `return` `local` `eval` |
+| `testcmd.c` | `test` / `[` with the POSIX argument-count rules |
+| `getopts.c`, `printf.c`, `misc.c` | `getopts`, `printf`, `command -v`, `umask`, `ulimit` |
+| `signals.c` | signal name table |
+
+## Testing layers
+
+1. **Unit tests** (`tests/unit_*.c`, a ~60-line harness in `tests/test.h`)
+   including seeded fuzzers that also assert the allocation counter returns to
+   its starting value.
+2. **End-to-end** (`tests/e2e.sh`): small scripts with expected stdout and status.
+3. **Pseudo-terminal** (`tests/pty_*.py`): the editor, completion and job control.
+4. **Conformance** (`tests/conformance.sh`): 179 scripts diffed against dash.
+5. **Process fuzz** (`tests/fuzz_shell.py`): random programs against the real
+   binary, looking for signals, hangs and sanitizer output.
+
+## Known gaps
+
+No `${v/pat/rep}` substitution, arrays, `[[ ]]`, process substitution, or
+`pipefail` behaviour. The tokenizer scans a whole script before parsing, so a
+lexical error (unterminated quote or here-document) is reported before any of
+the script runs.

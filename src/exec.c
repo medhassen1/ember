@@ -601,6 +601,31 @@ static void trace_command(const Shell *sh, char *const *argv) {
     fputc('\n', stderr);
 }
 
+/* The `exec` builtin. Without a command its redirections stay in force for the
+ * rest of the shell; with one, the shell process is replaced. */
+static int run_exec(Shell *sh, const Command *cmd, int argc, char **argv) {
+    int i = 1;
+    if (i < argc && strcmp(argv[i], "--") == 0) i++;
+    if (apply_redirs(sh, cmd, NULL) < 0) {
+        if (!sh->interactive) {
+            sh->exiting = 1;
+            sh->exit_code = 1;
+        }
+        return 1;
+    }
+    if (i >= argc) return 0;
+    apply_assigns(sh, cmd, &(SavedVar *){NULL}, 0);
+    static const int sigs[] = {SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU, SIGCHLD, SIGPIPE};
+    for (size_t k = 0; k < sizeof sigs / sizeof sigs[0]; k++) signal(sigs[k], SIG_DFL);
+    fflush(NULL);
+    int code = exec_external(sh, argv + i); /* only returns on failure */
+    if (!sh->interactive) {
+        sh->exiting = 1;
+        sh->exit_code = code;
+    }
+    return code;
+}
+
 /* Run one simple command. When `in_child` the process is already a forked
  * child (pipeline stage or background job) and external programs are exec'd
  * directly instead of forking again. */
@@ -637,17 +662,39 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
     char **argv = vec_to_argv(&argv_v);
     int argc = (int)argv_v.len;
     if (sh->opt_xtrace) trace_command(sh, argv);
-    const Builtin *builtin = builtin_find(argv[0]);
+
+    /* `command name args` runs name without consulting functions or aliases;
+     * `command -v/-V` stays with the builtin. */
+    char **av = argv;
+    int ac = argc;
+    int bypass_functions = 0;
+    while (ac > 1 && strcmp(av[0], "command") == 0) {
+        int i = 1;
+        while (i < ac && strcmp(av[i], "-p") == 0) i++;
+        if (i >= ac || av[i][0] == '-') break;
+        av += i;
+        ac -= i;
+        bypass_functions = 1;
+    }
+
+    if (strcmp(av[0], "exec") == 0) {
+        status = run_exec(sh, cmd, ac, av);
+        xfree(argv);
+        vec_free_all(&argv_v);
+        return status;
+    }
+
+    const Builtin *builtin = builtin_find(av[0]);
     /* Special builtins cannot be shadowed; functions shadow the others. */
-    const Func *fn = builtin && builtin_is_special(builtin->name) ? NULL : shell_func_get(sh, argv[0]);
+    const Func *fn = bypass_functions || (builtin && builtin_is_special(builtin->name)) ? NULL : shell_func_get(sh, av[0]);
 
     if (builtin || fn) {
         SavedVar *saved;
         size_t nsaved = apply_assigns(sh, cmd, &saved, 1);
         RedirState st = {.n = 0};
         if (apply_redirs(sh, cmd, &st) < 0) status = 1;
-        else if (fn) status = call_function(sh, fn, argc, argv);
-        else status = builtin_run(builtin, sh, argc, argv);
+        else if (fn) status = call_function(sh, fn, ac, av);
+        else status = builtin_run(builtin, sh, ac, av);
         fflush(stdout);
         restore_redirs(&st);
         restore_assigns(sh, saved, nsaved);
@@ -655,10 +702,10 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
         if (apply_redirs(sh, cmd, NULL) < 0) {
             status = 1;
         } else {
-            status = exec_with_assigns(sh, cmd, argv);
+            status = exec_with_assigns(sh, cmd, av);
         }
     } else {
-        status = run_forked_fg(sh, cmd, argv);
+        status = run_forked_fg(sh, cmd, av);
     }
     xfree(argv);
     vec_free_all(&argv_v);

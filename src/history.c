@@ -60,3 +60,12 @@ int history_add(History *h, const char *line) {
     h->total++;
     return 1;
 }
+
+size_t history_search_back(const History *h, const char *query, size_t before) {
+    if (!query || !*query) return (size_t)-1;
+    if (before > h->count) before = h->count;
+    for (size_t i = before; i-- > 0;) {
+        if (strstr(history_get(h, i), query)) return i;
+    }
+    return (size_t)-1;
+}

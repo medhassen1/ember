@@ -24,4 +24,9 @@ const char *history_get(const History *h, size_t i);
 unsigned long history_number(const History *h, size_t i);
 void history_clear(History *h);
 
+/* Reverse incremental search: the index of the newest entry strictly before
+ * `before` whose text contains `query`, or (size_t)-1 if none. An empty query
+ * matches nothing. Pass history_len() to start from the newest entry. */
+size_t history_search_back(const History *h, const char *query, size_t before);
+
 #endif

@@ -25,6 +25,7 @@ int cmd_continue(Shell *sh, int argc, char **argv);
 int cmd_return(Shell *sh, int argc, char **argv);
 int cmd_local(Shell *sh, int argc, char **argv);
 int cmd_eval(Shell *sh, int argc, char **argv);
+int cmd_test(Shell *sh, int argc, char **argv); /* `test` and `[` (testcmd.c) */
 
 /* True for POSIX special builtins, which functions may not shadow. */
 int builtin_is_special(const char *name);

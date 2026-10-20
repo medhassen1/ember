@@ -292,12 +292,84 @@ static void apply_aliases(Shell *sh, Vec *words) {
 
 static void list_text(const List *l, Str *out);
 
+static void command_text(const Command *c, Str *out);
+
+static void words_text(const Vec *words, Str *out) {
+    for (size_t i = 0; i < words->len; i++) {
+        str_putc(out, ' ');
+        str_puts(out, words->items[i]);
+    }
+}
+
+/* `list` followed by "; " unless the list is empty. */
+static void body_text(const List *l, Str *out) {
+    if (!l) return;
+    list_text(l, out);
+}
+
+/* One-line source form of a command, used for job listings and `type`. */
 static void command_text(const Command *c, Str *out) {
-    if (c->kind != C_SIMPLE) {
-        str_puts(out, c->kind == C_SUBSHELL ? "( " : "{ ");
-        list_text(c->body, out);
-        str_puts(out, c->kind == C_SUBSHELL ? " )" : "; }");
+    switch (c->kind) {
+    case C_SUBSHELL:
+        str_puts(out, "( ");
+        body_text(c->body, out);
+        str_puts(out, " )");
         return;
+    case C_GROUP:
+        str_puts(out, "{ ");
+        body_text(c->body, out);
+        str_puts(out, "; }");
+        return;
+    case C_IF:
+        for (size_t i = 0; i + 1 < c->nlists; i += 2) {
+            str_puts(out, i == 0 ? "if " : "; elif ");
+            body_text(c->lists[i], out);
+            str_puts(out, "; then ");
+            body_text(c->lists[i + 1], out);
+        }
+        if (c->nlists % 2 == 1) {
+            str_puts(out, "; else ");
+            body_text(c->lists[c->nlists - 1], out);
+        }
+        str_puts(out, "; fi");
+        return;
+    case C_WHILE:
+        str_puts(out, c->flag ? "until " : "while ");
+        body_text(c->lists[0], out);
+        str_puts(out, "; do ");
+        body_text(c->lists[1], out);
+        str_puts(out, "; done");
+        return;
+    case C_FOR:
+        str_printf(out, "for %s", c->name);
+        if (c->flag) {
+            str_puts(out, " in");
+            words_text(&c->words, out);
+        }
+        str_puts(out, "; do ");
+        body_text(c->lists[0], out);
+        str_puts(out, "; done");
+        return;
+    case C_CASE:
+        str_printf(out, "case %s in", (const char *)c->words.items[0]);
+        for (size_t i = 0; i < c->nclauses; i++) {
+            str_putc(out, ' ');
+            for (size_t k = 0; k < c->clauses[i].patterns.len; k++) {
+                if (k) str_putc(out, '|');
+                str_puts(out, c->clauses[i].patterns.items[k]);
+            }
+            str_puts(out, ") ");
+            body_text(c->clauses[i].body, out);
+            str_puts(out, ";;");
+        }
+        str_puts(out, " esac");
+        return;
+    case C_FUNCDEF:
+        str_printf(out, "%s() ", c->name);
+        command_text(c->fn_body, out);
+        return;
+    case C_SIMPLE:
+        break;
     }
     int first = 1;
     for (size_t i = 0; i < c->assigns.len; i++, first = 0) {

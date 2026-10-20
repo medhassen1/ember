@@ -159,8 +159,21 @@ static int bi_export(Shell *sh, int argc, char **argv) {
 }
 
 static int bi_unset(Shell *sh, int argc, char **argv) {
-    int status = 0;
-    for (int i = 1; i < argc; i++) {
+    int status = 0, functions = 0, i = 1;
+    for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+        if (strcmp(argv[i], "-f") == 0) functions = 1;
+        else if (strcmp(argv[i], "-v") == 0) functions = 0;
+        else if (strcmp(argv[i], "--") == 0) { i++; break; }
+        else {
+            fprintf(stderr, "ember: unset: %s: invalid option\n", argv[i]);
+            return 2;
+        }
+    }
+    for (; i < argc; i++) {
+        if (functions) {
+            shell_func_unset(sh, argv[i]);
+            continue;
+        }
         if (!valid_name(argv[i])) {
             fprintf(stderr, "ember: unset: `%s': not a valid identifier\n", argv[i]);
             status = 1;
@@ -411,6 +424,10 @@ static int bi_type(Shell *sh, int argc, char **argv) {
         const char *alias = shell_alias_get(sh, argv[i]);
         if (alias) {
             printf("%s is aliased to `%s'\n", argv[i], alias);
+            continue;
+        }
+        if (shell_func_get(sh, argv[i])) {
+            printf("%s is a function\n", argv[i]);
             continue;
         }
         if (builtin_find(argv[i])) {

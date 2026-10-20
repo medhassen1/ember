@@ -12,7 +12,8 @@ typedef enum {
     R_DUP_IN,   /* [n]<& fd   */
     R_DUP_OUT,  /* [n]>& fd   */
     R_HEREDOC,  /* [n]<< delim: target holds the body */
-    R_HERESTR   /* [n]<<< word */
+    R_HERESTR,  /* [n]<<< word */
+    R_CLOBBER   /* [n]>| file: like > but ignores set -C */
 } RedirKind;
 
 typedef struct {

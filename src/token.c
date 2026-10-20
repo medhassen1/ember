@@ -50,6 +50,7 @@ const char *token_type_name(TokenType type) {
     case T_DLESS: return "<<";
     case T_DLESSDASH: return "<<-";
     case T_TLESS: return "<<<";
+    case T_CLOBBER: return ">|";
     }
     return "?";
 }
@@ -155,6 +156,7 @@ static int scan_operator(const char *src, size_t *i, TokenList *out) {
     case '>':
         if (n == '>') { type = T_DGREAT; len = 2; }
         else if (n == '&') { type = T_GREATAND; len = 2; }
+        else if (n == '|') { type = T_CLOBBER; len = 2; }
         else type = T_GREAT;
         break;
     default: return 0;

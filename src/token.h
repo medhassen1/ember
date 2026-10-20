@@ -23,7 +23,8 @@ typedef enum {
     T_DSEMI,    /* ;; */
     T_DLESS,    /* << */
     T_DLESSDASH,/* <<- */
-    T_TLESS     /* <<< */
+    T_TLESS,    /* <<< */
+    T_CLOBBER   /* >| */
 } TokenType;
 
 /* Token flags. */

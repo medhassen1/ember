@@ -213,8 +213,18 @@ static int apply_redirs(Shell *sh, const Command *cmd, RedirState *st) {
             status = -1;
         } else {
             int flags = r->kind == R_IN ? O_RDONLY
-                      : r->kind == R_OUT ? (O_WRONLY | O_CREAT | O_TRUNC)
-                                         : (O_WRONLY | O_CREAT | O_APPEND);
+                      : (r->kind == R_OUT || r->kind == R_CLOBBER) ? (O_WRONLY | O_CREAT | O_TRUNC)
+                                                                   : (O_WRONLY | O_CREAT | O_APPEND);
+            if (r->kind == R_OUT && sh->opt_noclobber) {
+                struct stat existing;
+                if (stat(target, &existing) == 0 && S_ISREG(existing.st_mode)) {
+                    fprintf(stderr, "ember: %s: cannot overwrite existing file\n", target);
+                    xfree(target);
+                    return -1;
+                }
+                flags = O_WRONLY | O_CREAT | O_EXCL; /* also closes the create race */
+                if (stat(target, &existing) == 0) flags = O_WRONLY; /* /dev/null and friends */
+            }
             int fd = open(target, flags, 0666);
             if (fd < 0) {
                 fprintf(stderr, "ember: %s: %s\n", target, strerror(errno));

@@ -47,7 +47,7 @@ int is_assignment_word(const char *word) {
 
 static int is_redirect(TokenType t) {
     return t == T_LESS || t == T_GREAT || t == T_DGREAT || t == T_LESSAND || t == T_GREATAND ||
-           t == T_DLESS || t == T_DLESSDASH || t == T_TLESS;
+           t == T_DLESS || t == T_DLESSDASH || t == T_TLESS || t == T_CLOBBER;
 }
 
 static RedirKind redirect_kind(TokenType t) {
@@ -58,6 +58,7 @@ static RedirKind redirect_kind(TokenType t) {
     case T_DLESS:
     case T_DLESSDASH: return R_HEREDOC;
     case T_TLESS: return R_HERESTR;
+    case T_CLOBBER: return R_CLOBBER;
     case T_LESSAND: return R_DUP_IN;
     default: return R_DUP_OUT;
     }

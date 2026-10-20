@@ -1,0 +1,1 @@
+a failed redirection returns status 1 (as in bash); dash returns 2

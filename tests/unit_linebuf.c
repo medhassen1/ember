@@ -227,3 +227,17 @@ TEST(linebuf_kill_to_end_and_start_feed_the_yank_buffer) {
     CHECK_STR(b.text.data, "");
     linebuf_free(&b);
 }
+
+TEST(linebuf_replace_range_moves_the_cursor_after_the_new_text) {
+    LineBuf b;
+    linebuf_init(&b);
+    linebuf_set(&b, "cat al rest");
+    linebuf_replace(&b, 4, 6, "alpha.txt");
+    CHECK_STR(b.text.data, "cat alpha.txt rest");
+    CHECK_INT(b.cursor, 13);
+    linebuf_replace(&b, 0, 3, "ls");
+    CHECK_STR(b.text.data, "ls alpha.txt rest");
+    linebuf_replace(&b, 100, 200, "!");
+    CHECK_STR(b.text.data, "ls alpha.txt rest!");
+    linebuf_free(&b);
+}

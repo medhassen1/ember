@@ -31,5 +31,7 @@ void linebuf_word_right(LineBuf *b);    /* Alt-F, Ctrl-Right */
 void linebuf_kill_word_forward(LineBuf *b); /* Alt-D */
 void linebuf_yank(LineBuf *b);          /* Ctrl-Y: reinsert the last kill */
 void linebuf_insert_str(LineBuf *b, const char *s); /* insert text at the cursor */
+/* Replace bytes [start, end) with `s` and put the cursor after it. */
+void linebuf_replace(LineBuf *b, size_t start, size_t end, const char *s);
 
 #endif

@@ -148,3 +148,15 @@ void linebuf_insert_str(LineBuf *b, const char *s) {
 void linebuf_yank(LineBuf *b) {
     if (b->killed.len) linebuf_insert_str(b, b->killed.data);
 }
+
+void linebuf_replace(LineBuf *b, size_t start, size_t end, const char *s) {
+    if (end > b->text.len) end = b->text.len;
+    if (start > end) start = end;
+    char *tail = xstrdup(b->text.data + end);
+    b->text.len = start;
+    b->text.data[start] = '\0';
+    str_puts(&b->text, s);
+    b->cursor = b->text.len;
+    str_puts(&b->text, tail);
+    xfree(tail);
+}

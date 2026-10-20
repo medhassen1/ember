@@ -8,6 +8,7 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include "complete.h"
 #include "layout.h"
 #include "linebuf.h"
 
@@ -129,6 +130,105 @@ static Key read_escape(void) {
     return KEY_NONE;
 }
 
+/* Print candidates in columns below the line, then let the caller redraw. */
+static void list_candidates(const char *prompt, LineBuf *b, const Vec *cands) {
+    size_t saved = b->cursor;
+    finish_line(prompt, b, "\r\n");
+    b->cursor = saved;
+    size_t width = terminal_width(), longest = 0;
+    for (size_t i = 0; i < cands->len; i++) {
+        size_t l = strlen(cands->items[i]);
+        if (l > longest) longest = l;
+    }
+    size_t col_w = longest + 2, cols = width / col_w;
+    if (cols == 0) cols = 1;
+    Str out;
+    str_init(&out);
+    for (size_t i = 0; i < cands->len; i++) {
+        str_printf(&out, "%-*s", (int)col_w, (const char *)cands->items[i]);
+        if ((i + 1) % cols == 0 || i + 1 == cands->len) str_puts(&out, "\r\n");
+    }
+    ssize_t ignored = write(STDOUT_FILENO, out.data, out.len);
+    (void)ignored;
+    str_free(&out);
+}
+
+/* Tab: complete the word before the cursor, listing candidates when ambiguous. */
+static void do_tab(Shell *sh, const char *prompt, LineBuf *b) {
+    char *before = xstrndup(b->text.data, b->cursor);
+    size_t start;
+    Vec cands;
+    vec_init(&cands);
+    char *common = complete_line(sh, before, &start, &cands);
+    size_t typed = b->cursor - start;
+    if (cands.len == 0) {
+        ssize_t ignored = write(STDOUT_FILENO, "\a", 1);
+        (void)ignored;
+    } else if (strlen(common) > typed) {
+        Str repl;
+        str_init(&repl);
+        str_puts(&repl, common);
+        if (cands.len == 1 && common[strlen(common) - 1] != '/') str_putc(&repl, ' ');
+        linebuf_replace(b, start, b->cursor, repl.data);
+        str_free(&repl);
+    } else if (cands.len == 1) {
+        linebuf_insert(b, ' ');
+    } else {
+        list_candidates(prompt, b, &cands);
+    }
+    xfree(common);
+    xfree(before);
+    vec_free_all(&cands);
+}
+
+/* Ctrl-R: incremental reverse search. Returns 1 if the line should be accepted. */
+static int reverse_search(Shell *sh, LineBuf *b) {
+    Str query;
+    str_init(&query);
+    size_t match = (size_t)-1;
+    char *saved = xstrdup(b->text.data);
+    int accept = 0;
+    for (;;) {
+        Str prompt;
+        str_init(&prompt);
+        str_printf(&prompt, "%s(reverse-i-search)`%s': ", match == (size_t)-1 && query.len ? "(failed) " : "", query.data);
+        redraw(prompt.data, b);
+        str_free(&prompt);
+        int c = read_byte();
+        if (c == 18) { /* Ctrl-R again: older match */
+            size_t from = match == (size_t)-1 ? history_len(&sh->history) : match;
+            size_t m = history_search_back(&sh->history, query.data, from);
+            if (m != (size_t)-1) {
+                match = m;
+                linebuf_set(b, history_get(&sh->history, m));
+            }
+        } else if (c == 127 || c == 8) {
+            if (query.len) query.data[--query.len] = '\0';
+            match = history_search_back(&sh->history, query.data, history_len(&sh->history));
+            if (match != (size_t)-1) linebuf_set(b, history_get(&sh->history, match));
+            else linebuf_set(b, saved);
+        } else if (c == 7 || c == 3 || c == 27 || c == -1) { /* cancel */
+            linebuf_set(b, saved);
+            break;
+        } else if (c == '\r' || c == '\n') {
+            accept = match != (size_t)-1;
+            break;
+        } else if (c >= 32) {
+            str_putc(&query, (char)c);
+            size_t m = history_search_back(&sh->history, query.data, history_len(&sh->history));
+            if (m != (size_t)-1) {
+                match = m;
+                linebuf_set(b, history_get(&sh->history, m));
+            }
+        } else { /* any other control key keeps the match and resumes editing */
+            break;
+        }
+    }
+    xfree(saved);
+    str_free(&query);
+    return accept;
+}
+
 typedef struct {
     Shell *sh;
     size_t pos;   /* history index being shown; == history_len for the live line */
@@ -225,6 +325,16 @@ char *lineedit_read(Shell *sh, const char *prompt) {
         case 25: linebuf_yank(&b); break; /* Ctrl-Y */
         case 16: history_step(&br, &b, -1); break;
         case 14: history_step(&br, &b, +1); break;
+        case 9: /* Tab */
+            do_tab(sh, prompt, &b);
+            break;
+        case 18: /* Ctrl-R */
+            if (reverse_search(sh, &b)) {
+                finish_line(prompt, &b, "\r\n");
+                result = str_take(&b.text);
+                done = 1;
+            }
+            break;
         case 12: /* Ctrl-L */
             if (write(STDOUT_FILENO, "\x1b[H\x1b[2J", 7) < 0) { /* ignore */ }
             g_cursor_row = 0;

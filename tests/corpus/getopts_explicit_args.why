@@ -1,0 +1,1 @@
+OPTARG is unset (not empty) after an option that takes no argument, as in bash and POSIX; dash leaves it empty

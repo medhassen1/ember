@@ -28,8 +28,19 @@ typedef struct Command Command;
 typedef enum {
     C_SIMPLE,   /* words, assignments, redirections */
     C_SUBSHELL, /* ( list ) */
-    C_GROUP     /* { list; } */
+    C_GROUP,    /* { list; } */
+    C_IF,       /* if / elif / else / fi */
+    C_WHILE,    /* while / until */
+    C_FOR,      /* for NAME [in words]; do list; done */
+    C_CASE,     /* case WORD in pattern) list ;; ... esac */
+    C_FUNCDEF   /* name() compound-command */
 } CmdKind;
+
+/* One `pattern | pattern) list ;;` arm of a case command. */
+typedef struct {
+    Vec patterns;  /* raw words */
+    List *body;
+} CaseClause;
 
 struct Command {
     CmdKind kind;
@@ -40,6 +51,13 @@ struct Command {
     size_t nredirs;
     size_t credirs;
     List *body;      /* subshell / group contents */
+    List **lists;    /* C_IF: cond, then, [cond, then, ...] [else]; C_WHILE: cond, body; C_FOR: body */
+    size_t nlists;
+    char *name;      /* C_FOR loop variable; C_FUNCDEF function name */
+    int flag;        /* C_WHILE: 1 for `until`; C_FOR: 1 when an `in` word list was given */
+    CaseClause *clauses;
+    size_t nclauses;
+    Command *fn_body; /* C_FUNCDEF: the compound command to run when called */
 };
 
 typedef struct {
@@ -72,6 +90,10 @@ Command *command_new_kind(CmdKind kind);
 Command *command_ref(Command *c);
 void command_free(Command *c);
 void command_add_redir(Command *c, int fd, RedirKind kind, char *target);
+/* Append a body list to a compound command (takes ownership). */
+void command_add_list(Command *c, List *l);
+/* Append a case arm (takes ownership of the patterns and the body). */
+void command_add_clause(Command *c, Vec patterns, List *body);
 Pipeline *pipeline_new(void);
 void pipeline_free(Pipeline *p);
 void pipeline_add(Pipeline *p, Command *c);

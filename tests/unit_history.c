@@ -60,3 +60,29 @@ TEST(history_clear_releases_everything) {
     CHECK_STR(history_get(&h, 0), "after");
     history_free(&h);
 }
+
+TEST(history_search_back_finds_newest_match_first) {
+    History h;
+    history_init(&h);
+    history_add(&h, "ls -l");
+    history_add(&h, "make test");
+    history_add(&h, "ls /tmp");
+    history_add(&h, "echo hi");
+    CHECK_INT(history_search_back(&h, "ls", history_len(&h)), 2);
+    CHECK_INT(history_search_back(&h, "ls", 2), 0);
+    CHECK_INT(history_search_back(&h, "ls", 0), (size_t)-1);
+    CHECK_INT(history_search_back(&h, "test", history_len(&h)), 1);
+    CHECK_INT(history_search_back(&h, "nomatch", history_len(&h)), (size_t)-1);
+    CHECK_INT(history_search_back(&h, "", history_len(&h)), (size_t)-1);
+    CHECK_INT(history_search_back(&h, "ls", 999), 2);
+    history_free(&h);
+}
+
+TEST(history_search_back_matches_substrings_anywhere) {
+    History h;
+    history_init(&h);
+    history_add(&h, "git commit -m message");
+    CHECK_INT(history_search_back(&h, "commit", 1), 0);
+    CHECK_INT(history_search_back(&h, "mess", 1), 0);
+    history_free(&h);
+}

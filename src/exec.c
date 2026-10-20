@@ -15,6 +15,7 @@
 #include "jobs.h"
 #include "parser.h"
 #include "token.h"
+#include "trap.h"
 
 /* ---- PATH lookup ----------------------------------------------------- */
 
@@ -516,6 +517,7 @@ static void child_init(Shell *sh) {
     sh->in_subshell = 1;
     sh->interactive = 0;
     sh->jc = 0;
+    trap_reset_in_child(sh);
 }
 
 /* Fork one process of a job. `pgid` is 0 for the first process, which becomes
@@ -945,6 +947,7 @@ int exec_list(Shell *sh, const List *list) {
     int status = sh->last_status;
     ListOp prev = OP_SEQ;
     for (size_t i = 0; i < list->n && !unwinding(sh); i++) {
+        if (trap_pending) trap_run_pending(sh);
         const ListItem *item = &list->items[i];
         int skip = (prev == OP_AND && status != 0) || (prev == OP_OR && status == 0);
         if (!skip) {

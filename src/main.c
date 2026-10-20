@@ -11,6 +11,7 @@
 #include "lineedit.h"
 #include "prompt.h"
 #include "shell.h"
+#include "trap.h"
 
 extern char **environ;
 
@@ -169,6 +170,7 @@ int main(int argc, char **argv) {
         status = run_stdin(&sh);
     }
 
+    status = trap_run_exit(&sh, status);
     fflush(NULL);
     shell_free(&sh);
     return status;

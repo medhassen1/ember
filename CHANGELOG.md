@@ -14,4 +14,8 @@
 - 77 unit tests, 149 end-to-end cases, pty-driven editor tests, four example scripts, CI with sanitizers.
 - Job control: process groups, terminal hand-off, `jobs`, `fg`, `bg`, `wait`, `kill`, `disown`, `%n`/`%name` job specs, `$!`, stopped-job exit warning, signal names in job reports.
 - Subshells `( ... )` and brace groups `{ ...; }`; parser rewritten around nested lists.
+- Expansion rewritten around per-character quote tracking: globbing (`* ? [...]`), brace expansion, `$(..)` and backtick command substitution, `$((..))` arithmetic with C operators, `${v:-d}` `${v:=d}` `${v:?m}` `${v:+a}` `${#v}` `${v#p}` `${v%p}` families, POSIX IFS splitting, `"$@"`/`"$*"`, `~user`.
+- Here-documents (`<<`, `<<-`, quoted delimiters, several per line) and here-strings (`<<<`).
+- Assignment-only commands report the status of their last command substitution; a failed expansion aborts the command (`${v:?}` also exits a script).
+- Conformance corpus of scripts diffed against dash, with documented deliberate differences.
 - Editor: wrapped-line redraw, window resize handling, UTF-8 aware motion, word motion and kill/yank, PS1/PS2 prompt escapes.

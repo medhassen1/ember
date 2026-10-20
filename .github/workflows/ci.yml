@@ -9,15 +9,24 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         cc: [gcc, clang]
     steps:
       - uses: actions/checkout@v4
       - run: make CC=${{ matrix.cc }}
       - run: make CC=${{ matrix.cc }} test
+      - run: make CC=${{ matrix.cc }} fuzz
+
   sanitizers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: make debug
-      - run: make test CFLAGS="-O0 -g -fsanitize=address,undefined"
+      - run: make test CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+      - run: make fuzz CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+  warnings-as-errors:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make CFLAGS="-O2 -Werror"

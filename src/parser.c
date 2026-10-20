@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const Token *peek(Parser *p) {
+static const Token *peek(const Parser *p) {
     return &p->toks[p->pos];
 }
 

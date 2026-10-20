@@ -8,7 +8,7 @@ SRC     := $(filter-out src/main.c,$(wildcard src/*.c))
 OBJ     := $(SRC:src/%.c=build/%.o)
 UNIT    := $(wildcard tests/unit_*.c)
 
-.PHONY: all debug test unit e2e conformance clean FORCE
+.PHONY: all debug test unit e2e conformance fuzz clean FORCE
 
 # Rebuild everything when the compiler or flags change (e.g. after `make debug`).
 FLAGS_FILE := build/.cflags
@@ -47,6 +47,9 @@ e2e: ember
 	python3 tests/pty_e2e.py ./ember
 	cd tests && python3 pty_jobs.py ../ember
 	cd tests && python3 pty_complete.py ../ember
+
+fuzz: ember
+	python3 tests/fuzz_shell.py ./ember 600
 
 conformance: ember
 	./tests/conformance.sh ./ember

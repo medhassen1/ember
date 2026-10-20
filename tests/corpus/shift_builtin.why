@@ -1,0 +1,1 @@
+shift with too large a count fails with status 1 and the script continues (as in bash); dash treats it as a fatal special-builtin error

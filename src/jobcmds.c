@@ -20,8 +20,10 @@ static int by_id(const void *a, const void *b) {
 static Job **sorted_jobs(Shell *sh, size_t *n) {
     *n = sh->jobs.len;
     Job **v = xmalloc((*n + 1) * sizeof *v);
-    memcpy(v, sh->jobs.items, *n * sizeof *v);
-    qsort(v, *n, sizeof *v, by_id);
+    if (*n > 0) {
+        memcpy(v, sh->jobs.items, *n * sizeof *v);
+        qsort(v, *n, sizeof *v, by_id);
+    }
     return v;
 }
 

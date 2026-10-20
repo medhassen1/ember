@@ -181,7 +181,45 @@ static int bi_unset(Shell *sh, int argc, char **argv) {
             status = 1;
             continue;
         }
+        if (shell_is_readonly(sh, argv[i])) {
+            fprintf(stderr, "ember: unset: %s: readonly variable\n", argv[i]);
+            status = 1;
+            continue;
+        }
         shell_unset(sh, argv[i]);
+    }
+    return status;
+}
+
+static int bi_readonly(Shell *sh, int argc, char **argv) {
+    int i = 1;
+    if (i < argc && strcmp(argv[i], "-p") == 0) i++;
+    if (i >= argc) {
+        for (size_t k = 0; k < shell_var_count(sh); k++) {
+            const Var *v = shell_var_at(sh, k);
+            if (!v->readonly) continue;
+            if (!v->isset) {
+                printf("readonly %s\n", v->name);
+                continue;
+            }
+            printf("readonly %s=", v->name);
+            print_quoted(v->value);
+            putchar('\n');
+        }
+        return 0;
+    }
+    int status = 0;
+    for (; i < argc; i++) {
+        char *eq = strchr(argv[i], '=');
+        char *name = eq ? xstrndup(argv[i], (size_t)(eq - argv[i])) : xstrdup(argv[i]);
+        if (!valid_name(name)) {
+            fprintf(stderr, "ember: readonly: `%s': not a valid identifier\n", argv[i]);
+            status = 1;
+        } else {
+            if (eq) shell_set(sh, name, eq + 1);
+            if (!sh->expand_error) shell_set_readonly(sh, name);
+        }
+        xfree(name);
     }
     return status;
 }
@@ -463,6 +501,7 @@ static const Builtin g_builtins[] = {
     {"pwd", bi_pwd, "print the working directory"},
     {"shift", bi_shift, "drop positional parameters"},
     {"read", bi_read, "read a line into variables"},
+    {"readonly", bi_readonly, "mark variables as read-only"},
     {"set", cmd_set, "set options and positional parameters"},
     {"source", bi_source, "run a file in the current shell"},
     {"test", cmd_test, "evaluate a conditional expression"},

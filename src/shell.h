@@ -15,6 +15,7 @@ typedef struct {
     char *value;
     int exported;
     int isset;     /* 0 for `export NAME` of a variable that has no value yet */
+    int readonly;  /* assignments and unset are refused */
 } Var;
 
 typedef struct {
@@ -100,6 +101,9 @@ void shell_set(Shell *sh, const char *name, const char *value);
 void shell_export(Shell *sh, const char *name);
 int shell_unset(Shell *sh, const char *name);
 int shell_is_exported(const Shell *sh, const char *name);
+int shell_is_readonly(const Shell *sh, const char *name);
+/* Mark a variable read-only (creating it unset if needed). */
+void shell_set_readonly(Shell *sh, const char *name);
 /* Fresh NULL-terminated "NAME=value" array for execve; free with shell_free_env. */
 char **shell_build_env(const Shell *sh);
 void shell_free_env(char **env);

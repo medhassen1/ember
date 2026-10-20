@@ -1,5 +1,6 @@
 #include "shell.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -18,6 +19,11 @@ const char *shell_get(const Shell *sh, const char *name) {
 
 void shell_set(Shell *sh, const char *name, const char *value) {
     Var *v = find_var(sh, name);
+    if (v && v->readonly) {
+        fprintf(stderr, "ember: %s: readonly variable\n", name);
+        sh->expand_error = 1; /* abort the command doing the assignment */
+        return;
+    }
     if (v) {
         char *copy = xstrdup(value);
         xfree(v->value);
@@ -46,6 +52,21 @@ void shell_export(Shell *sh, const char *name) {
     v->exported = 1;
 }
 
+int shell_is_readonly(const Shell *sh, const char *name) {
+    const Var *v = find_var(sh, name);
+    return v && v->readonly;
+}
+
+void shell_set_readonly(Shell *sh, const char *name) {
+    Var *v = find_var(sh, name);
+    if (!v) {
+        shell_set(sh, name, "");
+        v = find_var(sh, name);
+        v->isset = 0;
+    }
+    v->readonly = 1;
+}
+
 int shell_is_exported(const Shell *sh, const char *name) {
     const Var *v = find_var(sh, name);
     return v && v->exported;
@@ -54,6 +75,7 @@ int shell_is_exported(const Shell *sh, const char *name) {
 int shell_unset(Shell *sh, const char *name) {
     Var *v = find_var(sh, name);
     if (!v) return 0;
+    if (v->readonly) return 0;
     xfree(v->name);
     xfree(v->value);
     size_t idx = (size_t)(v - sh->vars);

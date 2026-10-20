@@ -1,0 +1,13 @@
+fib(0)=0 (even)
+fib(1)=1 (odd)
+fib(2)=1 (even)
+fib(3)=2 (odd)
+fib(4)=3 (even)
+fib(5)=5 (odd)
+fib(6)=8 (even)
+fib(7)=13 (odd)
+fib(8)=21 (even)
+fib(9)=34 (odd)
+fib(10)=55 (even)
+bottom
+cleanup done

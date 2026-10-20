@@ -1,0 +1,7 @@
+item        qty    price
+----        ---    -----
+apple        3   120.00
+pear        10    45.00
+melon        1   399.00
+total cents: 1209
+average: 403

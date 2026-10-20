@@ -1,0 +1,3 @@
+verbose: count=2 out=file words=2
+1: hello world
+2: hello world

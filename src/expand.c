@@ -75,7 +75,11 @@ char *expand_parameter(Shell *sh, const char *name) {
         snprintf(buf, sizeof buf, "%zu", sh->params.len);
         return xstrdup(buf);
     }
-    if (strcmp(name, "-") == 0) return xstrdup("");
+    if (strcmp(name, "-") == 0) {
+        char flags[16];
+        shell_option_flags(sh, flags, sizeof flags);
+        return xstrdup(flags);
+    }
     if (strcmp(name, "0") == 0) return xstrdup(sh->name);
     if (strcmp(name, "@") == 0 || strcmp(name, "*") == 0) {
         Str joined;
@@ -220,6 +224,16 @@ static void add_at_fields(Ctx *c) {
     }
 }
 
+/* `set -u`: using an unset variable or positional parameter is an error.
+ * Returns 1 (after reporting) when the use must be refused. */
+static int nounset_violation(Shell *sh, const char *name) {
+    if (!sh->opt_nounset || parameter_is_set(sh, name)) return 0;
+    if (strcmp(name, "@") == 0 || strcmp(name, "*") == 0) return 0;
+    fprintf(stderr, "ember: %s: parameter not set\n", name);
+    sh->expand_error = 2;
+    return 1;
+}
+
 static void bad_substitution(Shell *sh, const char *inner) {
     fprintf(stderr, "ember: ${%s}: bad substitution\n", inner);
     sh->expand_error = 1;
@@ -326,6 +340,7 @@ static void expand_braced(Ctx *c, const char *inner, int quoted) {
     char *value = expand_parameter(sh, name);
 
     if (*rest == '\0') {
+        if (nounset_violation(sh, name)) goto done;
         if (quoted && c->split && (strcmp(name, "@") == 0)) add_at_fields(c);
         else add_expansion(c, value, quoted);
         goto done;
@@ -470,6 +485,11 @@ static void expand_dollar(Ctx *c, const char *raw, size_t *i, int quoted) {
     if (!name) {
         put_n(c, "$", 1, 1); /* a lone '$' is literal */
         *i += 1;
+        return;
+    }
+    if (nounset_violation(c->sh, name)) {
+        xfree(name);
+        *i = j;
         return;
     }
     if (quoted && c->split && strcmp(name, "@") == 0) {

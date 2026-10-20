@@ -696,6 +696,11 @@ static int run_simple(Shell *sh, const Command *cmd, int in_child) {
         else if (fn) status = call_function(sh, fn, ac, av);
         else status = builtin_run(builtin, sh, ac, av);
         fflush(stdout);
+        {
+            /* An assignment a builtin made to a read-only variable fails the builtin. */
+            int ee = take_expand_error(sh);
+            if (ee && status == 0) status = ee;
+        }
         restore_redirs(&st);
         restore_assigns(sh, saved, nsaved);
     } else if (in_child) {

@@ -450,6 +450,7 @@ static const Builtin g_builtins[] = {
     {"disown", cmd_disown, "forget jobs"},
     {"false", bi_false, "fail"},
     {"fg", cmd_fg, "bring a job to the foreground"},
+    {"getopts", cmd_getopts, "parse option arguments"},
     {"help", bi_help, "list builtins"},
     {"history", bi_history, "show command history"},
     {"jobs", cmd_jobs, "list jobs"},
